@@ -142,6 +142,11 @@ header{background:#0B3C8C;background:linear-gradient(135deg,#0B3C8C,#1560C9);pad
 .cond-chip{display:flex;align-items:center;gap:6px;background:var(--panel-2);border:1px solid var(--border);border-radius:7px;padding:7px 9px;font-size:11.5px;cursor:pointer;}
 .cond-chip input{accent-color:var(--accent);}
 .cond-chip.on{border-color:var(--accent);background:rgba(47,125,225,0.12);}
+.subsection{border-top:1px solid var(--border);padding-top:12px;margin-top:12px;}
+.sub-label{font-size:11.5px;font-weight:800;color:var(--text);margin-bottom:8px;display:flex;align-items:center;gap:5px;}
+.subfield-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;}
+.subfield-row .field{margin-bottom:0;}
+.type-badge{display:inline-block;background:rgba(251,140,0,0.15);color:#FB8C00;border:1px solid #FB8C00;border-radius:5px;padding:1px 6px;font-size:9.5px;font-weight:700;margin-left:6px;vertical-align:middle;}
 
 /* ---------- add modal ---------- */
 .add-backdrop{display:none;position:fixed;inset:0;background:rgba(15,20,26,0.35);z-index:930;}
@@ -323,7 +328,7 @@ header{background:#0B3C8C;background:linear-gradient(135deg,#0B3C8C,#1560C9);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v1.0 · 2026-12-16';
+const APP_VERSION = 'v1.1 · 2026-12-17';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -336,7 +341,7 @@ function fbEndpoint(path){ return `${FIREBASE_URL}/${path}.json`; }
 const useFirebase = () => !!FIREBASE_URL;
 
 /* VWorld 지도 API 키 - 기존 원형관로 프로그램에서 쓰시던 키를 그대로 넣어주세요 (공개 지도타일용 키라 재사용 가능합니다) */
-const VWORLD_KEY = 'C4DA8041-6991-371D-9C2B-F8C2BCC78E5E';
+const VWORLD_KEY = 'YOUR_VWORLD_KEY_HERE';
 
 function fmtCoord(v){
   const n = Number(v);
@@ -348,6 +353,32 @@ const CONDITION_ORDER = ['뚜껑파손','퇴적물막힘','악취','기타'];
 const CONDITION_LABELS = {'뚜껑파손':'뚜껑(그레이팅) 파손','퇴적물막힘':'퇴적물·막힘','악취':'악취','기타':'기타'};
 const CONDITION_COLORS = {'뚜껑파손':'#E53935','퇴적물막힘':'#FB8C00','악취':'#8E24AA','기타':'#FBC02D'};
 const COLOR_PRIORITY = ['뚜껑파손','퇴적물막힘','악취','기타'];
+
+/* ---------- 받이종류 / 조사항목(뚜껑·변실·관정보) ---------- */
+const BASIN_TYPES = ['일반받이','횡단하수거'];
+const LID_SIZE_PRESETS = {'1':'0.4×0.5','2':'0.4×1.0'};
+const CHAMBER_SIZE_PRESETS = {'1':'0.3×0.4','2':'0.3×0.9'};
+const PIPE_MATERIALS = ['PVC','DC','HP'];
+const PIPE_DIAMETERS = ['Ø100','Ø150','Ø200','Ø250'];
+function lidSizeText(b){ return b.lid.sizeOption==='기타' ? (b.lid.sizeOther||'') : (LID_SIZE_PRESETS[b.lid.sizeOption]||''); }
+function chamberSizeText(b){ return b.chamber.sizeOption==='기타' ? (b.chamber.sizeOther||'') : (CHAMBER_SIZE_PRESETS[b.chamber.sizeOption]||''); }
+function pipeMaterialText(b){ return b.pipeMaterial.option==='기타' ? (b.pipeMaterial.other||'') : b.pipeMaterial.option; }
+function pipeDiameterText(b){ return b.pipeDiameter.option==='기타' ? (b.pipeDiameter.other||'') : b.pipeDiameter.option; }
+function pipeInfoText(b){
+  const m = pipeMaterialText(b), d = pipeDiameterText(b);
+  return [m,d].filter(Boolean).join(' ');
+}
+function ensureBasinShape(b){
+  if(!b.basinType || !BASIN_TYPES.includes(b.basinType)) b.basinType = '일반받이';
+  if(!Array.isArray(b.conditions)) b.conditions = [];
+  if(b.conditionNote===undefined) b.conditionNote = '';
+  if(!b.lid) b.lid = { material:'', sizeOption:'1', sizeOther:'', count:'' };
+  if(!b.chamber) b.chamber = { material:'', sizeOption:'1', sizeOther:'', count:'', depth:'' };
+  if(!b.pipeMaterial) b.pipeMaterial = { option:'PVC', other:'' };
+  if(!b.pipeDiameter) b.pipeDiameter = { option:'Ø100', other:'' };
+  if(b.crossingNote===undefined) b.crossingNote = '';
+  return b;
+}
 
 /* ---------- 좌표계 변환 (중부원점, EPSG:5186 -> WGS84) ---------- */
 proj4.defs('EPSG:5186', '+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=600000 +ellps=GRS80 +units=m +no_defs');
@@ -371,12 +402,13 @@ function fromLatLng(lat, lng){
 /* ---------- state ---------- */
 let state = { order: [], basins: {}, inspectors: [] };
 function blankRecord(id, x, y, z){
-  return { id, x, y, z, status:'미착수', conditions:[], conditionNote:'', inspector:'', date:'', note:'' };
+  return ensureBasinShape({ id, x, y, z, status:'미착수', inspector:'', date:'', note:'' });
 }
 function ensureStateDefaults(){
   if(!state.order) state.order = [];
   if(!state.basins) state.basins = {};
   if(!state.inspectors) state.inspectors = [];
+  Object.keys(state.basins).forEach(id=> ensureBasinShape(state.basins[id]));
 }
 function getConditions(b){ return Array.isArray(b.conditions) ? b.conditions : []; }
 function hasCondition(b,key){ return getConditions(b).includes(key); }
@@ -735,16 +767,20 @@ function renderList(){
     return;
   }
   const sig = conditionFilter+'|'+statusHighlight+'|'+searchTerm+'|'+ids.map(id=>{
-    const b = state.basins[id]; return id+b.status+(b.conditions||[]).join(',');
+    const b = state.basins[id]; return id+b.status+b.basinType+(b.conditions||[]).join(',')+(b.crossingNote||'');
   }).join(';');
   if(sig===_lastListSig) return;
   _lastListSig = sig;
   listWrapEl.innerHTML = ids.map(id=>{
-    const b = state.basins[id];
+    const b = ensureBasinShape(state.basins[id]);
     const info = basinColorInfo(b);
+    const isNormal = b.basinType==='일반받이';
+    const summary = isNormal
+      ? (getConditions(b).length ? formatConditions(b) : '')
+      : (b.crossingNote ? b.crossingNote.slice(0,30) : '');
     return `<div class="mh-card" data-id="${id}">
-      <span class="mh-id">${id}</span>
-      <div class="mh-status-row"><span class="dot" style="background:${info.color}"></span>${b.status}${getConditions(b).length ? ' · '+formatConditions(b) : ''}</div>
+      <span class="mh-id">${id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}</span>
+      <div class="mh-status-row"><span class="dot" style="background:${info.color}"></span>${b.status}${summary ? ' · '+summary : ''}</div>
     </div>`;
   }).join('');
 }
@@ -781,10 +817,31 @@ async function deleteBasin(id){
   renderAll();
   showToast(`'${id}' 빗물받이가 삭제되었습니다`);
 }
+function sizeFieldHtml(prefix, presets, cur, label){
+  const opts = Object.keys(presets).map(k=>`<option value="${k}" ${cur.sizeOption===k?'selected':''}>${k} (${presets[k]})</option>`).join('');
+  return `
+    <div class="field">
+      <label>${label} 규격</label>
+      <select id="${prefix}-sizeopt">
+        ${opts}
+        <option value="기타" ${cur.sizeOption==='기타'?'selected':''}>기타(직접입력)</option>
+      </select>
+      <input type="text" id="${prefix}-sizeother" value="${cur.sizeOther||''}" placeholder="예: 0.5×0.6" style="margin-top:6px;display:${cur.sizeOption==='기타'?'block':'none'};">
+    </div>`;
+}
+function optionFieldHtml(id, options, cur, label, placeholder){
+  const opts = options.map(o=>`<option value="${o}" ${cur.option===o?'selected':''}>${o}</option>`).join('');
+  return `
+    <div class="field">
+      <label>${label}</label>
+      <select id="${id}-opt">${opts}<option value="기타" ${cur.option==='기타'?'selected':''}>기타(직접입력)</option></select>
+      <input type="text" id="${id}-other" value="${cur.other||''}" placeholder="${placeholder}" style="margin-top:6px;display:${cur.option==='기타'?'block':'none'};">
+    </div>`;
+}
 function renderDetail(){
   const panel = document.getElementById('detailPanel');
   if(!selectedId || !state.basins[selectedId]){ panel.innerHTML=''; return; }
-  const b = state.basins[selectedId];
+  const b = ensureBasinShape(state.basins[selectedId]);
   const inspectorOptions = ()=>{
     const list = state.inspectors || [];
     let opts = `<option value="">선택 안함</option>`;
@@ -792,10 +849,11 @@ function renderDetail(){
     opts += list.map(name=>`<option value="${name}" ${b.inspector===name?'selected':''}>${name}</option>`).join('');
     return opts;
   };
+  const isNormal = b.basinType==='일반받이';
   panel.innerHTML = `
     <div class="d-header">
       <div style="flex:1;min-width:0;">
-        <div class="d-title">${b.id}</div>
+        <div class="d-title">${b.id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}</div>
         <div class="d-coords">X ${fmtCoord(b.x)}　Y ${fmtCoord(b.y)}　Z ${fmtCoord(b.z)}</div>
       </div>
       <button class="detail-close-btn" id="detailCloseBtn" title="닫기">✕</button>
@@ -809,19 +867,59 @@ function renderDetail(){
       </div>
     </div>
 
-    <div class="field"><label>조사 항목 (해당되는 것 모두 선택)</label>
+    <div class="field"><label>받이 종류</label>
+      <div class="status-seg">
+        <button class="type-seg ${isNormal?'active':''}" data-t="일반받이" style="${isNormal?'background:var(--accent);color:#fff;border-color:var(--accent);':''}">일반받이</button>
+        <button class="type-seg ${!isNormal?'active':''}" data-t="횡단하수거" style="${!isNormal?'background:var(--accent);color:#fff;border-color:var(--accent);':''}">횡단하수거</button>
+      </div>
+    </div>
+
+    ${isNormal ? `
+    <div class="field"><label>받이상태 (해당되는 것 모두 선택)</label>
       <div class="cond-grid">
         ${CONDITION_ORDER.map(c=>`<label class="cond-chip ${hasCondition(b,c)?'on':''}"><input type="checkbox" data-cond="${c}" ${hasCondition(b,c)?'checked':''}>${CONDITION_LABELS[c]}</label>`).join('')}
       </div>
     </div>
     <div class="field" id="condNoteWrap" style="display:${hasCondition(b,'기타')?'block':'none'};">
-      <label>기타 내용</label>
+      <label>받이상태 기타 내용</label>
       <input type="text" id="f-condnote" value="${b.conditionNote||''}" placeholder="기타 사항을 입력해주세요">
     </div>
 
-    <div class="field"><label>조사자</label><select id="f-inspector">${inspectorOptions()}</select></div>
-    <div class="field"><label>조사일자</label><input type="date" id="f-date" value="${b.date||''}"></div>
-    <div class="field"><label>메모</label><textarea id="f-note" rows="3">${b.note||''}</textarea></div>
+    <div class="subsection">
+      <div class="sub-label">🔘 뚜껑</div>
+      <div class="subfield-row">
+        <div class="field"><label>재질</label><input type="text" id="lid-material" value="${b.lid.material||''}" placeholder="예: 주철"></div>
+        <div class="field"><label>개수</label><input type="number" id="lid-count" min="0" value="${b.lid.count||''}" placeholder="예: 1"></div>
+      </div>
+      ${sizeFieldHtml('lid', LID_SIZE_PRESETS, b.lid, '뚜껑')}
+    </div>
+
+    <div class="subsection">
+      <div class="sub-label">🔘 변실</div>
+      <div class="subfield-row">
+        <div class="field"><label>재질</label><input type="text" id="chamber-material" value="${b.chamber.material||''}" placeholder="예: 콘크리트"></div>
+        <div class="field"><label>개수</label><input type="number" id="chamber-count" min="0" value="${b.chamber.count||''}" placeholder="예: 1"></div>
+      </div>
+      ${sizeFieldHtml('chamber', CHAMBER_SIZE_PRESETS, b.chamber, '변실')}
+      <div class="field"><label>변실깊이 (m)</label><input type="number" id="chamber-depth" min="0" step="0.01" value="${b.chamber.depth||''}" placeholder="예: 1.2"></div>
+    </div>
+
+    <div class="subsection">
+      <div class="sub-label">🔧 관 정보</div>
+      ${optionFieldHtml('pipe-material', PIPE_MATERIALS, b.pipeMaterial, '관재질', '직접 입력')}
+      ${optionFieldHtml('pipe-diameter', PIPE_DIAMETERS, b.pipeDiameter, '관경', '예: Ø300')}
+    </div>
+    ` : `
+    <div class="field"><label>횡단하수거 내용</label>
+      <textarea id="f-crossing" rows="5" placeholder="횡단하수거 관련 내용을 입력해주세요">${b.crossingNote||''}</textarea>
+    </div>
+    `}
+
+    <div class="subsection">
+      <div class="field"><label>조사자</label><select id="f-inspector">${inspectorOptions()}</select></div>
+      <div class="field"><label>조사일자</label><input type="date" id="f-date" value="${b.date||''}"></div>
+      <div class="field"><label>메모</label><textarea id="f-note" rows="3">${b.note||''}</textarea></div>
+    </div>
 
     <div style="display:flex;gap:8px;margin-top:16px;">
       <button id="detailBottomClose" style="flex:1;background:var(--panel-2);border:1px solid var(--border);color:var(--text-dim);border-radius:7px;padding:10px;font-size:12.5px;font-weight:700;cursor:pointer;">닫기</button>
@@ -833,9 +931,16 @@ function renderDetail(){
   document.getElementById('detailBottomClose').addEventListener('click', closeDetailModal);
   document.getElementById('detailDeleteBtn').addEventListener('click', ()=>deleteBasin(b.id));
   document.getElementById('detailMoveBtn').addEventListener('click', ()=>startMoveMode(b.id));
-  panel.querySelectorAll('.status-seg button').forEach(btn=>{
+  panel.querySelectorAll('.status-seg button[data-s]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       b.status = btn.dataset.s;
+      renderDetail(); renderAll();
+      saveState().then(()=>showToast('저장됨'));
+    });
+  });
+  panel.querySelectorAll('.type-seg').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      b.basinType = btn.dataset.t;
       renderDetail(); renderAll();
       saveState().then(()=>showToast('저장됨'));
     });
@@ -856,6 +961,51 @@ function renderDetail(){
   document.getElementById('f-inspector').addEventListener('change', (e)=>{ b.inspector = e.target.value; saveState().then(()=>showToast('저장됨')); });
   document.getElementById('f-date').addEventListener('change', (e)=>{ b.date = e.target.value; saveState().then(()=>{ showToast('저장됨'); renderStatsModal(); }); });
   document.getElementById('f-note').addEventListener('input', (e)=>{ b.note = e.target.value; saveState(); });
+  const crossing = document.getElementById('f-crossing');
+  if(crossing) crossing.addEventListener('input', (e)=>{ b.crossingNote = e.target.value; saveState(); });
+
+  function wireSize(prefix, presetKey, target){
+    const sel = document.getElementById(`${prefix}-sizeopt`);
+    const other = document.getElementById(`${prefix}-sizeother`);
+    if(!sel) return;
+    sel.addEventListener('change', (e)=>{
+      target.sizeOption = e.target.value;
+      other.style.display = target.sizeOption==='기타' ? 'block' : 'none';
+      saveState().then(()=>{ showToast('저장됨'); renderList(); renderCenter(); });
+      if(target.sizeOption==='기타') other.focus();
+    });
+    other.addEventListener('input', (e)=>{ target.sizeOther = e.target.value; saveState(); });
+  }
+  function wireOption(id, target){
+    const sel = document.getElementById(`${id}-opt`);
+    const other = document.getElementById(`${id}-other`);
+    if(!sel) return;
+    sel.addEventListener('change', (e)=>{
+      target.option = e.target.value;
+      other.style.display = target.option==='기타' ? 'block' : 'none';
+      saveState().then(()=>showToast('저장됨'));
+      if(target.option==='기타') other.focus();
+    });
+    other.addEventListener('input', (e)=>{ target.other = e.target.value; saveState(); });
+  }
+  if(isNormal){
+    const lidMaterial = document.getElementById('lid-material');
+    if(lidMaterial) lidMaterial.addEventListener('input', (e)=>{ b.lid.material = e.target.value; saveState(); });
+    const lidCount = document.getElementById('lid-count');
+    if(lidCount) lidCount.addEventListener('input', (e)=>{ b.lid.count = e.target.value; saveState(); });
+    wireSize('lid', 'sizeOption', b.lid);
+
+    const chamberMaterial = document.getElementById('chamber-material');
+    if(chamberMaterial) chamberMaterial.addEventListener('input', (e)=>{ b.chamber.material = e.target.value; saveState(); });
+    const chamberCount = document.getElementById('chamber-count');
+    if(chamberCount) chamberCount.addEventListener('input', (e)=>{ b.chamber.count = e.target.value; saveState(); });
+    const chamberDepth = document.getElementById('chamber-depth');
+    if(chamberDepth) chamberDepth.addEventListener('input', (e)=>{ b.chamber.depth = e.target.value; saveState(); });
+    wireSize('chamber', 'sizeOption', b.chamber);
+
+    wireOption('pipe-material', b.pipeMaterial);
+    wireOption('pipe-diameter', b.pipeDiameter);
+  }
 }
 document.getElementById('detailBackdrop').addEventListener('click', closeDetailModal);
 
@@ -1035,10 +1185,13 @@ function renderTable(){
   const ids = getFilteredIds();
   if(!ids.length){ host.innerHTML = '<div class="empty-note">표시할 데이터가 없습니다.</div>'; return; }
   host.innerHTML = `<table class="data-table"><thead><tr>
-    <th>받이번호</th><th>X</th><th>Y</th><th>Z</th><th>상태</th><th>조사항목</th><th>조사자</th><th>조사일자</th>
+    <th>받이번호</th><th>X</th><th>Y</th><th>Z</th><th>받이종류</th><th>상태</th><th>조사항목</th><th>관정보</th><th>조사자</th><th>조사일자</th>
   </tr></thead><tbody>${ids.map(id=>{
-    const b = state.basins[id];
-    return `<tr data-id="${id}"><td style="font-family:var(--mono);font-weight:700;">${id}</td><td>${fmtCoord(b.x)}</td><td>${fmtCoord(b.y)}</td><td>${fmtCoord(b.z)}</td><td>${b.status}</td><td>${formatConditions(b)||'-'}</td><td>${b.inspector||'-'}</td><td>${b.date||'-'}</td></tr>`;
+    const b = ensureBasinShape(state.basins[id]);
+    const isNormal = b.basinType==='일반받이';
+    const condCell = isNormal ? (formatConditions(b)||'-') : (b.crossingNote ? b.crossingNote.slice(0,20) : '-');
+    const pipeCell = isNormal ? (pipeInfoText(b)||'-') : '-';
+    return `<tr data-id="${id}"><td style="font-family:var(--mono);font-weight:700;">${id}</td><td>${fmtCoord(b.x)}</td><td>${fmtCoord(b.y)}</td><td>${fmtCoord(b.z)}</td><td>${b.basinType||'일반받이'}</td><td>${b.status}</td><td>${condCell}</td><td>${pipeCell}</td><td>${b.inspector||'-'}</td><td>${b.date||'-'}</td></tr>`;
   }).join('')}</tbody></table>`;
   host.querySelectorAll('tr[data-id]').forEach(tr=>{
     tr.addEventListener('click', ()=>selectBasin(tr.dataset.id));
