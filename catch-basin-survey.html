@@ -138,6 +138,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .status-seg button.sel-none.active{background:var(--st-none);color:#fff;border-color:var(--st-none);}
 .status-seg button.sel-prog.active{background:var(--st-progress);color:#fff;border-color:var(--st-progress);}
 .status-seg button.sel-done.active{background:var(--st-done);color:#fff;border-color:var(--st-done);}
+.status-seg button.team-seg.active{background:var(--accent);color:#fff;border-color:var(--accent);}
 .cond-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px;}
 .cond-chip{display:flex;align-items:center;gap:5px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:10.5px;cursor:pointer;}
 .cond-chip input{accent-color:var(--accent);}
@@ -336,7 +337,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v1.3 · 2026-12-17';
+const APP_VERSION = 'v1.4 · 2026-12-17';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -371,6 +372,7 @@ const CHAMBER_MATERIALS = ['콘크리트','플라스틱'];
 const MATERIAL_ABBREV = {'SG':'SG','콘크리트':'콘','플라스틱':'플'};
 const PIPE_MATERIALS = ['PVCDC','HP','PVC'];
 const PIPE_DIAMETERS = ['Ø100','Ø150','Ø200','Ø250'];
+const PHOTO_TEAMS = ['A','B','C'];
 function lidMaterialText(b){ return b.lid.materialOption==='기타' ? (b.lid.materialOther||'') : (b.lid.materialOption||''); }
 function chamberMaterialText(b){ return b.chamber.materialOption==='기타' ? (b.chamber.materialOther||'') : (b.chamber.materialOption||''); }
 function materialAbbrev(option, other){
@@ -398,6 +400,11 @@ function chamberLabel(b){
   const head = [mat, sizeDepth].filter(Boolean).join(' ');
   return [head, pipe].filter(Boolean).join(' ');
 }
+function photoLabel(b){
+  const team = b.photoTeam ? `${b.photoTeam}팀` : '';
+  const file = b.photoFile || '';
+  return [team, file].filter(Boolean).join(' ');
+}
 function ensureBasinShape(b){
   if(!b.basinType || !BASIN_TYPES.includes(b.basinType)) b.basinType = '일반받이';
   if(!Array.isArray(b.conditions)) b.conditions = [];
@@ -418,6 +425,8 @@ function ensureBasinShape(b){
   if(!b.pipeMaterial) b.pipeMaterial = { option:'PVCDC', other:'' };
   if(!b.pipeDiameter) b.pipeDiameter = { option:'Ø100', other:'' };
   if(b.crossingNote===undefined) b.crossingNote = '';
+  if(!b.photoTeam || !PHOTO_TEAMS.includes(b.photoTeam)) b.photoTeam = 'A';
+  if(b.photoFile===undefined) b.photoFile = '';
   return b;
 }
 
@@ -627,7 +636,7 @@ document.getElementById('fileInput').addEventListener('change', async (e)=>{
 
 document.getElementById('exportExcelBtn').addEventListener('click', ()=>{
   if(!state.order.length){ showToast('내보낼 빗물받이가 없습니다'); return; }
-  const header = ['받이번호','X','Y','Z','받이종류','상태','받이상태','뚜껑라벨','변실라벨','관재질','관경','조사자','조사일자','메모'];
+  const header = ['받이번호','X','Y','Z','받이종류','상태','받이상태','뚜껑라벨','변실라벨','관재질','관경','조사팀','사진파일명','사진번호','조사자','조사일자','메모'];
   const rows = [header];
   state.order.forEach(id=>{
     const b = ensureBasinShape(state.basins[id]);
@@ -643,6 +652,9 @@ document.getElementById('exportExcelBtn').addEventListener('click', ()=>{
       isNormal ? chamberLabel(b) : '',
       isNormal ? pipeMaterialText(b) : '',
       isNormal ? pipeDiameterText(b) : '',
+      b.photoTeam ? `${b.photoTeam}팀` : '',
+      b.photoFile||'',
+      photoLabel(b),
       b.inspector||'',
       b.date||'',
       b.note||''
@@ -988,6 +1000,7 @@ function renderDetail(){
       <div class="auto-label-box">
         <div><span class="auto-label-tag">뚜껑</span><span id="lidLabelText">${lidLabel(b) || '-'}</span></div>
         <div><span class="auto-label-tag">변실</span><span id="chamberLabelText">${chamberLabel(b) || '-'}</span></div>
+        <div><span class="auto-label-tag">사진</span><span id="photoLabelText">${photoLabel(b) || '-'}</span></div>
       </div>
     </div>
     ` : `
@@ -995,6 +1008,16 @@ function renderDetail(){
       <textarea id="f-crossing" rows="5" placeholder="횡단하수거 관련 내용을 입력해주세요">${b.crossingNote||''}</textarea>
     </div>
     `}
+
+    <div class="subsection">
+      <div class="sub-label">📷 사진정보</div>
+      <div class="field"><label>조사팀</label>
+        <div class="status-seg">
+          ${PHOTO_TEAMS.map(t=>`<button class="team-seg ${b.photoTeam===t?'active':''}" data-team="${t}">${t}팀</button>`).join('')}
+        </div>
+      </div>
+      <div class="field"><label>사진파일명</label><input type="text" id="f-photofile" value="${b.photoFile||''}" placeholder="예: DSC_0001.jpg"></div>
+    </div>
 
     <div class="subsection">
       <div class="field"><label>조사자</label><select id="f-inspector">${inspectorOptions()}</select></div>
@@ -1048,8 +1071,10 @@ function renderDetail(){
   function updateLabels(){
     const lidEl = document.getElementById('lidLabelText');
     const chEl = document.getElementById('chamberLabelText');
+    const phEl = document.getElementById('photoLabelText');
     if(lidEl) lidEl.textContent = lidLabel(b) || '-';
     if(chEl) chEl.textContent = chamberLabel(b) || '-';
+    if(phEl) phEl.textContent = photoLabel(b) || '-';
   }
   function wireSize(prefix, target){
     const sel = document.getElementById(`${prefix}-sizeopt`);
@@ -1094,6 +1119,17 @@ function renderDetail(){
     wireOption('pipe-material', b.pipeMaterial);
     wireOption('pipe-diameter', b.pipeDiameter);
   }
+
+  panel.querySelectorAll('.team-seg').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      b.photoTeam = btn.dataset.team;
+      panel.querySelectorAll('.team-seg').forEach(x=>x.classList.toggle('active', x===btn));
+      updateLabels();
+      saveState().then(()=>showToast('저장됨'));
+    });
+  });
+  const photoFile = document.getElementById('f-photofile');
+  if(photoFile) photoFile.addEventListener('input', (e)=>{ b.photoFile = e.target.value; updateLabels(); saveState(); });
 }
 document.getElementById('detailBackdrop').addEventListener('click', closeDetailModal);
 
