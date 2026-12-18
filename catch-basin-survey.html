@@ -47,6 +47,13 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .dash-card.prog .n{color:#7FC7FF;}
 .dash-card.done .n{color:#7CFFB2;}
 
+.stats-panel{max-height:160px;opacity:1;overflow:hidden;transition:max-height .28s ease, opacity .22s ease, margin-top .28s ease;}
+.stats-panel.collapsed{max-height:0;opacity:0;margin-top:0;}
+.stats-toggle{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px 0 1px;cursor:pointer;touch-action:none;color:rgba(255,255,255,0.55);user-select:none;}
+.stats-toggle-bar{width:36px;height:4px;border-radius:3px;background:rgba(255,255,255,0.35);}
+.stats-toggle svg{transition:transform .25s ease;margin-top:1px;}
+.stats-toggle.collapsed svg{transform:rotate(180deg);}
+
 .main{flex:1;display:flex;min-height:0;}
 .panel{position:relative;}
 .center-panel{flex:1;position:relative;background:#1a1f26;}
@@ -157,6 +164,8 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .survey-badge{display:inline-block;background:rgba(229,57,53,0.15);color:#E53935;border:1px solid #E53935;border-radius:5px;padding:1px 6px;font-size:9.5px;font-weight:700;margin-left:6px;vertical-align:middle;}
 .status-seg button.survey-seg.active{background:#E53935;color:#fff;border-color:#E53935;}
 .status-seg button.survey-seg.done-active{background:var(--st-done);color:#fff;border-color:var(--st-done);}
+.lock-banner{background:rgba(229,57,53,0.14);border:1px solid #E53935;color:#FF8A80;border-radius:8px;padding:8px 10px;font-size:11.5px;font-weight:700;margin-bottom:12px;animation:lockPulse 1.6s ease-in-out infinite;}
+@keyframes lockPulse{0%,100%{opacity:1;}50%{opacity:0.55;}}
 .auto-label-box{background:var(--panel-2);border:1px solid var(--border);border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;}
 .auto-label-box>div{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);font-family:var(--mono);}
 .auto-label-tag{flex-shrink:0;background:var(--accent);color:#fff;border-radius:4px;padding:1px 7px;font-size:10.5px;font-weight:700;font-family:inherit;}
@@ -201,15 +210,21 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
         <button data-menu="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg><span class="lbl">통계</span></button>
       </div>
     </div>
-    <div class="progress-wrap">
-      <div class="progress-label"><span id="pct">0</span>% 완료 (<span id="doneCount2">0</span>/<span id="totalCount2">0</span>)</div>
-      <div class="progress-bar"><div class="progress-fill" id="progFill" style="width:0%"></div></div>
+    <div class="stats-panel" id="statsPanel">
+      <div class="progress-wrap">
+        <div class="progress-label"><span id="pct">0</span>% 완료 (<span id="doneCount2">0</span>/<span id="totalCount2">0</span>)</div>
+        <div class="progress-bar"><div class="progress-fill" id="progFill" style="width:0%"></div></div>
+      </div>
+      <div class="dash" id="dashCards">
+        <div class="dash-card" data-status=""><div class="n" id="totalCount">0</div><div class="l">전체</div></div>
+        <div class="dash-card none" data-status="미착수"><div class="n" id="noneCount">0</div><div class="l">미착수</div></div>
+        <div class="dash-card prog" data-status="진행중"><div class="n" id="progCount">0</div><div class="l">진행중</div></div>
+        <div class="dash-card done" data-status="완료"><div class="n" id="doneCount">0</div><div class="l">완료</div></div>
+      </div>
     </div>
-    <div class="dash" id="dashCards">
-      <div class="dash-card" data-status=""><div class="n" id="totalCount">0</div><div class="l">전체</div></div>
-      <div class="dash-card none" data-status="미착수"><div class="n" id="noneCount">0</div><div class="l">미착수</div></div>
-      <div class="dash-card prog" data-status="진행중"><div class="n" id="progCount">0</div><div class="l">진행중</div></div>
-      <div class="dash-card done" data-status="완료"><div class="n" id="doneCount">0</div><div class="l">완료</div></div>
+    <div class="stats-toggle" id="statsToggle" title="통계 영역 접기/펼치기">
+      <div class="stats-toggle-bar"></div>
+      <svg id="statsToggleChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><polyline points="18 15 12 9 6 15"></polyline></svg>
     </div>
   </header>
 
@@ -352,7 +367,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v1.6 · 2026-12-18';
+const APP_VERSION = 'v1.8 · 2026-12-18';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -360,7 +375,7 @@ const STORAGE_KEY = 'seoul-catch-basin-survey-data';
    비워두면(localStorage만 사용) 이 브라우저(기기)에서만 데이터가 저장됩니다.
    ※ 기존 원형관로 프로그램과는 완전히 별도의 데이터이므로, 같은 Firebase 프로젝트를 쓰더라도
      이 변수는 비워 두거나 서로 다른 경로("basinSurvey")로 저장되어 섞이지 않습니다. */
-const FIREBASE_URL = '';
+const FIREBASE_URL = 'https://seoul-basin-default-rtdb.firebaseio.com';
 function fbEndpoint(path){ return `${FIREBASE_URL}/${path}.json`; }
 const useFirebase = () => !!FIREBASE_URL;
 
@@ -549,6 +564,72 @@ async function saveState(){
     showToast('공유 저장 실패 (인터넷 연결 확인)');
   }
   updateSyncBadge();
+}
+
+/* ---------- 동시 편집 경고(잠금) ---------- */
+const CLIENT_ID = (function(){
+  let id = null;
+  try{ id = sessionStorage.getItem('scb-client-id'); }catch(e){}
+  if(!id){ id = Math.random().toString(36).slice(2) + Date.now().toString(36); try{ sessionStorage.setItem('scb-client-id', id); }catch(e){} }
+  return id;
+})();
+const LOCK_HEARTBEAT_MS = 7000;
+const LOCK_STALE_MS = 18000;
+let currentLockId = null;
+let lockHeartbeatTimer = null;
+let lockWatchTimer = null;
+let activeLockInfo = null; // {clientId, ts, name} of ANOTHER client currently editing the open basin (or null)
+
+async function acquireLock(id){
+  if(!useFirebase()) return;
+  currentLockId = id;
+  try{
+    await fetch(fbEndpoint('locks/'+encodeURIComponent(id)), { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ clientId: CLIENT_ID, ts: Date.now() }) });
+  }catch(e){ /* best-effort */ }
+}
+async function releaseLock(id){
+  if(!useFirebase() || !id) return;
+  try{
+    await fetch(fbEndpoint('locks/'+encodeURIComponent(id)), { method:'DELETE' });
+  }catch(e){ /* best-effort */ }
+  if(currentLockId === id) currentLockId = null;
+}
+async function checkLock(id){
+  if(!useFirebase()) return null;
+  try{
+    const res = await fetch(fbEndpoint('locks/'+encodeURIComponent(id)));
+    if(!res.ok) return null;
+    const data = await res.json();
+    if(!data || data.clientId === CLIENT_ID) return null;
+    if(Date.now() - data.ts > LOCK_STALE_MS) return null;
+    return data;
+  }catch(e){ return null; }
+}
+function updateLockBanner(){
+  const el = document.getElementById('lockBanner');
+  if(!el) return;
+  if(activeLockInfo){ el.style.display = ''; el.textContent = '⚠ 다른 사람이 지금 이 받이를 입력중입니다 — 저장 시 내용이 겹칠 수 있어요'; }
+  else{ el.style.display = 'none'; el.textContent = ''; }
+}
+async function pollLock(id){
+  const info = await checkLock(id);
+  if(selectedId !== id) return; // 그 사이 패널이 닫혔거나 다른 받이로 바뀌었으면 무시
+  activeLockInfo = info;
+  updateLockBanner();
+}
+function startLockWatch(id){
+  stopLockWatch();
+  if(!useFirebase() || !id) return;
+  pollLock(id);
+  acquireLock(id);
+  lockHeartbeatTimer = setInterval(()=>acquireLock(id), LOCK_HEARTBEAT_MS);
+  lockWatchTimer = setInterval(()=>pollLock(id), LOCK_HEARTBEAT_MS);
+}
+function stopLockWatch(){
+  if(lockHeartbeatTimer){ clearInterval(lockHeartbeatTimer); lockHeartbeatTimer = null; }
+  if(lockWatchTimer){ clearInterval(lockWatchTimer); lockWatchTimer = null; }
+  if(currentLockId) releaseLock(currentLockId);
+  activeLockInfo = null;
 }
 
 function showToast(msg, actionLabel, actionFn){
@@ -780,6 +861,41 @@ document.querySelectorAll('.top-toolbar button').forEach(b=>{
 document.getElementById('menuModalClose').addEventListener('click', closeMenuModal);
 document.getElementById('menuBackdrop').addEventListener('click', closeMenuModal);
 
+/* ---------- 통계영역 접기/펼치기 (슬라이드) ---------- */
+const STATS_COLLAPSE_KEY = 'seoul-catch-basin-stats-collapsed';
+let statsCollapsed = localStorage.getItem(STATS_COLLAPSE_KEY)==='1';
+function applyStatsCollapsed(){
+  document.getElementById('statsPanel').classList.toggle('collapsed', statsCollapsed);
+  document.getElementById('statsToggle').classList.toggle('collapsed', statsCollapsed);
+}
+function setStatsCollapsed(val){
+  statsCollapsed = val;
+  localStorage.setItem(STATS_COLLAPSE_KEY, statsCollapsed ? '1' : '0');
+  applyStatsCollapsed();
+}
+applyStatsCollapsed();
+(function wireStatsToggle(){
+  const handle = document.getElementById('statsToggle');
+  let dragging = false, startY = 0, moved = false;
+  handle.addEventListener('click', ()=>{ if(!moved) setStatsCollapsed(!statsCollapsed); });
+  handle.addEventListener('touchstart', (e)=>{
+    dragging = true; moved = false; startY = e.touches[0].clientY;
+  }, {passive:true});
+  handle.addEventListener('touchmove', (e)=>{
+    if(!dragging) return;
+    const dy = e.touches[0].clientY - startY;
+    if(Math.abs(dy) > 8) moved = true;
+  }, {passive:true});
+  handle.addEventListener('touchend', (e)=>{
+    if(!dragging) return;
+    dragging = false;
+    const dy = (e.changedTouches[0].clientY - startY);
+    if(dy < -10) setStatsCollapsed(true);
+    else if(dy > 10) setStatsCollapsed(false);
+    setTimeout(()=>{ moved = false; }, 50);
+  });
+})();
+
 /* ---------- 대시보드 ---------- */
 let statusHighlight = '';
 document.getElementById('dashCards').addEventListener('click', (e)=>{
@@ -900,13 +1016,19 @@ function openDetailModal(){
 function closeDetailModal(){
   document.getElementById('detailModal').classList.remove('open');
   document.getElementById('detailBackdrop').classList.remove('open');
+  const prevId = selectedId;
   selectedId = null;
+  stopLockWatch();
+  if(prevId) flashLabel(prevId); // 선택 해제 후에도 잠시(10초) 라벨을 보여줌
+  else renderLabels();
 }
 function selectBasin(id){
   selectedId = id;
   closeMenuModal();
   renderDetail();
   openDetailModal();
+  renderLabels();
+  startLockWatch(id);
 }
 function focusOnMap(id){
   const b = state.basins[id];
@@ -966,6 +1088,7 @@ function renderDetail(){
       </div>
       <button class="detail-close-btn" id="detailCloseBtn" title="닫기">✕</button>
     </div>
+    <div class="lock-banner" id="lockBanner" style="display:none;"></div>
 
     <div class="field"><label>진행상태</label>
       <div class="status-seg">
@@ -1070,21 +1193,21 @@ function renderDetail(){
   panel.querySelectorAll('.status-seg button[data-s]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       b.status = btn.dataset.s;
-      renderDetail(); renderAll();
+      renderDetail(); renderAll(); flashLabel(b.id);
       saveState().then(()=>showToast('저장됨'));
     });
   });
   panel.querySelectorAll('.type-seg').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       b.basinType = btn.dataset.t;
-      renderDetail(); renderAll();
+      renderDetail(); renderAll(); flashLabel(b.id);
       saveState().then(()=>showToast('저장됨'));
     });
   });
   panel.querySelectorAll('[data-survey]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       b.needsSurvey = btn.dataset.survey==='pending';
-      renderDetail(); renderAll();
+      renderDetail(); renderAll(); flashLabel(b.id);
       saveState().then(()=>showToast('저장됨'));
     });
   });
@@ -1099,17 +1222,17 @@ function renderDetail(){
         b.pipeMaterial.option = 'HP'; b.pipeMaterial.other = '';
         b.pipeDiameter.option = 'Ø300'; b.pipeDiameter.other = '';
       }
-      renderDetail(); renderAll();
+      renderDetail(); renderAll(); flashLabel(b.id);
       saveState().then(()=>showToast('저장됨'));
     });
   });
   const condNote = document.getElementById('f-condnote');
-  if(condNote) condNote.addEventListener('input', (e)=>{ b.conditionNote = e.target.value; saveState(); });
-  document.getElementById('f-inspector').addEventListener('change', (e)=>{ b.inspector = e.target.value; saveState().then(()=>showToast('저장됨')); });
-  document.getElementById('f-date').addEventListener('change', (e)=>{ b.date = e.target.value; saveState().then(()=>{ showToast('저장됨'); renderStatsModal(); }); });
-  document.getElementById('f-note').addEventListener('input', (e)=>{ b.note = e.target.value; saveState(); });
+  if(condNote) condNote.addEventListener('input', (e)=>{ b.conditionNote = e.target.value; flashLabel(b.id); saveState(); });
+  document.getElementById('f-inspector').addEventListener('change', (e)=>{ b.inspector = e.target.value; flashLabel(b.id); saveState().then(()=>showToast('저장됨')); });
+  document.getElementById('f-date').addEventListener('change', (e)=>{ b.date = e.target.value; flashLabel(b.id); saveState().then(()=>{ showToast('저장됨'); renderStatsModal(); }); });
+  document.getElementById('f-note').addEventListener('input', (e)=>{ b.note = e.target.value; flashLabel(b.id); saveState(); });
   const crossing = document.getElementById('f-crossing');
-  if(crossing) crossing.addEventListener('input', (e)=>{ b.crossingNote = e.target.value; saveState(); });
+  if(crossing) crossing.addEventListener('input', (e)=>{ b.crossingNote = e.target.value; flashLabel(b.id); saveState(); });
 
   function updateLabels(){
     const lidEl = document.getElementById('lidLabelText');
@@ -1118,7 +1241,7 @@ function renderDetail(){
     if(lidEl) lidEl.textContent = lidLabel(b) || '-';
     if(chEl) chEl.textContent = chamberLabel(b) || '-';
     if(phEl) phEl.textContent = photoLabel(b) || '-';
-    renderLabels();
+    flashLabel(b.id);
   }
   function wireSize(prefix, target){
     const sel = document.getElementById(`${prefix}-sizeopt`);
@@ -1174,6 +1297,7 @@ function renderDetail(){
   });
   const photoFile = document.getElementById('f-photofile');
   if(photoFile) photoFile.addEventListener('input', (e)=>{ b.photoFile = e.target.value; updateLabels(); saveState(); });
+  updateLockBanner();
 }
 document.getElementById('detailBackdrop').addEventListener('click', closeDetailModal);
 
@@ -1236,6 +1360,14 @@ document.getElementById('addBasinNextBtn').addEventListener('click', ()=>{
 /* ---------- Leaflet 지도 ---------- */
 let leafletMap = null, markerLayer = null, labelLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false;
 let showLabels = true;
+const labelFlash = new Map(); // id -> timeoutId, 선택 해제 후에도 10초간 라벨을 보여주기 위한 타이머
+function flashLabel(id){
+  if(!id) return;
+  if(labelFlash.has(id)) clearTimeout(labelFlash.get(id));
+  const t = setTimeout(()=>{ labelFlash.delete(id); renderLabels(); }, 10000);
+  labelFlash.set(id, t);
+  renderLabels();
+}
 const LocateControl = L.Control.extend({
   options:{ position:'topright' },
   onAdd: function(map){
@@ -1364,10 +1496,9 @@ function renderLabels(){
   if(!leafletMap || !labelLayer) return;
   labelLayer.clearLayers();
   if(!showLabels) return;
-  const ids = getFilteredIds();
-  const activeSet = new Set(ids);
-  state.order.forEach(id=>{
-    if(!activeSet.has(id)) return;
+  const visibleIds = new Set(labelFlash.keys());
+  if(selectedId) visibleIds.add(selectedId);
+  visibleIds.forEach(id=>{
     const b = state.basins[id];
     if(!b) return;
     const ll = toLatLng(b.x, b.y);
