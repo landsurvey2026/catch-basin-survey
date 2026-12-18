@@ -65,6 +65,12 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .data-table tr:hover{background:var(--panel-2);}
 
 .legend{position:absolute;bottom:10px;left:10px;z-index:850;background:rgba(15,20,26,0.85);border:1px solid var(--border);border-radius:9px;padding:7px 11px;display:flex;gap:12px;flex-wrap:wrap;font-size:10.5px;color:var(--text-dim);backdrop-filter:blur(6px);max-width:calc(100% - 20px);}
+
+.basin-label-icon-wrap{pointer-events:none;}
+.basin-label-card{background:rgba(19,34,31,0.94);border:1px solid var(--accent);border-radius:6px;padding:5px 7px;font-size:10px;line-height:1.5;color:var(--text);white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,0.4);font-family:var(--mono);}
+.basin-label-id{font-weight:800;font-size:10.5px;color:#fff;margin-bottom:2px;}
+.basin-label-row{display:flex;align-items:center;gap:4px;}
+.basin-label-tag{background:var(--accent);color:#fff;border-radius:3px;padding:0 4px;font-size:8px;font-weight:700;flex-shrink:0;}
 .legend-sep{width:1px;background:var(--border);align-self:stretch;}
 
 .leaflet-bar.leaflet-control a.locate-btn{display:flex;align-items:center;justify-content:center;width:30px;height:30px;}
@@ -148,6 +154,9 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .subfield-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;}
 .subfield-row .field{margin-bottom:0;}
 .type-badge{display:inline-block;background:rgba(251,140,0,0.15);color:#FB8C00;border:1px solid #FB8C00;border-radius:5px;padding:1px 6px;font-size:9.5px;font-weight:700;margin-left:6px;vertical-align:middle;}
+.survey-badge{display:inline-block;background:rgba(229,57,53,0.15);color:#E53935;border:1px solid #E53935;border-radius:5px;padding:1px 6px;font-size:9.5px;font-weight:700;margin-left:6px;vertical-align:middle;}
+.status-seg button.survey-seg.active{background:#E53935;color:#fff;border-color:#E53935;}
+.status-seg button.survey-seg.done-active{background:var(--st-done);color:#fff;border-color:var(--st-done);}
 .auto-label-box{background:var(--panel-2);border:1px solid var(--border);border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;}
 .auto-label-box>div{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);font-family:var(--mono);}
 .auto-label-tag{flex-shrink:0;background:var(--accent);color:#fff;border-radius:4px;padding:1px 7px;font-size:10.5px;font-weight:700;font-family:inherit;}
@@ -292,6 +301,9 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
           <button class="active" data-b="map">일반지도</button>
           <button data-b="sat">위성영상</button>
         </div>
+        <div class="mt-group" id="labelToggleGroup">
+          <button class="active" id="labelToggleBtn">🏷 라벨</button>
+        </div>
       </div>
       <div id="mapHost"></div>
       <div id="tableHost" style="display:none;"></div>
@@ -302,7 +314,10 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
         <span><i class="dot" style="background:#E53935"></i>뚜껑파손</span>
         <span><i class="dot" style="background:#FB8C00"></i>퇴적물·막힘</span>
         <span><i class="dot" style="background:#8E24AA"></i>악취</span>
+        <span><i class="dot" style="background:#3949AB"></i>직하</span>
         <span><i class="dot" style="background:#FBC02D"></i>기타</span>
+        <span class="legend-sep"></span>
+        <span><i class="dot" style="background:transparent;border:1.5px dashed #E53935;"></i>측량대기</span>
       </div>
     </div>
   </div>
@@ -337,7 +352,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v1.4 · 2026-12-17';
+const APP_VERSION = 'v1.6 · 2026-12-18';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -356,12 +371,15 @@ function fmtCoord(v){
   const n = Number(v);
   return isFinite(n) ? n.toFixed(3) : (v ?? '-');
 }
+function escapeHtml(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
 
 const STATUS_HEX = {'미착수':'#5B6B7C','진행중':'#4A90D9','완료':'#00C853'};
-const CONDITION_ORDER = ['뚜껑파손','퇴적물막힘','악취','기타'];
-const CONDITION_LABELS = {'뚜껑파손':'뚜껑(그레이팅) 파손','퇴적물막힘':'퇴적물·막힘','악취':'악취','기타':'기타'};
-const CONDITION_COLORS = {'뚜껑파손':'#E53935','퇴적물막힘':'#FB8C00','악취':'#8E24AA','기타':'#FBC02D'};
-const COLOR_PRIORITY = ['뚜껑파손','퇴적물막힘','악취','기타'];
+const CONDITION_ORDER = ['뚜껑파손','퇴적물막힘','악취','직하','기타'];
+const CONDITION_LABELS = {'뚜껑파손':'뚜껑(그레이팅) 파손','퇴적물막힘':'퇴적물·막힘','악취':'악취','직하':'직하','기타':'기타'};
+const CONDITION_COLORS = {'뚜껑파손':'#E53935','퇴적물막힘':'#FB8C00','악취':'#8E24AA','직하':'#3949AB','기타':'#FBC02D'};
+const COLOR_PRIORITY = ['뚜껑파손','퇴적물막힘','악취','직하','기타'];
 
 /* ---------- 받이종류 / 조사항목(뚜껑·변실·관정보) ---------- */
 const BASIN_TYPES = ['일반받이','횡단하수거'];
@@ -371,7 +389,7 @@ const LID_MATERIALS = ['SG','콘크리트','플라스틱'];
 const CHAMBER_MATERIALS = ['콘크리트','플라스틱'];
 const MATERIAL_ABBREV = {'SG':'SG','콘크리트':'콘','플라스틱':'플'};
 const PIPE_MATERIALS = ['PVCDC','HP','PVC'];
-const PIPE_DIAMETERS = ['Ø100','Ø150','Ø200','Ø250'];
+const PIPE_DIAMETERS = ['Ø100','Ø150','Ø200','Ø250','Ø300'];
 const PHOTO_TEAMS = ['A','B','C'];
 function lidMaterialText(b){ return b.lid.materialOption==='기타' ? (b.lid.materialOther||'') : (b.lid.materialOption||''); }
 function chamberMaterialText(b){ return b.chamber.materialOption==='기타' ? (b.chamber.materialOther||'') : (b.chamber.materialOption||''); }
@@ -427,6 +445,7 @@ function ensureBasinShape(b){
   if(b.crossingNote===undefined) b.crossingNote = '';
   if(!b.photoTeam || !PHOTO_TEAMS.includes(b.photoTeam)) b.photoTeam = 'A';
   if(b.photoFile===undefined) b.photoFile = '';
+  if(b.needsSurvey===undefined) b.needsSurvey = false;
   return b;
 }
 
@@ -451,8 +470,8 @@ function fromLatLng(lat, lng){
 
 /* ---------- state ---------- */
 let state = { order: [], basins: {}, inspectors: [] };
-function blankRecord(id, x, y, z){
-  return ensureBasinShape({ id, x, y, z, status:'미착수', inspector:'', date:'', note:'' });
+function blankRecord(id, x, y, z, needsSurvey){
+  return ensureBasinShape({ id, x, y, z, status:'미착수', inspector:'', date:'', note:'', needsSurvey: !!needsSurvey });
 }
 function ensureStateDefaults(){
   if(!state.order) state.order = [];
@@ -636,7 +655,7 @@ document.getElementById('fileInput').addEventListener('change', async (e)=>{
 
 document.getElementById('exportExcelBtn').addEventListener('click', ()=>{
   if(!state.order.length){ showToast('내보낼 빗물받이가 없습니다'); return; }
-  const header = ['받이번호','X','Y','Z','받이종류','상태','받이상태','뚜껑라벨','변실라벨','관재질','관경','조사팀','사진파일명','사진번호','조사자','조사일자','메모'];
+  const header = ['받이번호','X','Y','Z','받이종류','상태','받이상태','뚜껑라벨','변실라벨','관재질','관경','좌표상태','조사팀','사진파일명','사진번호','조사자','조사일자','메모'];
   const rows = [header];
   state.order.forEach(id=>{
     const b = ensureBasinShape(state.basins[id]);
@@ -652,6 +671,7 @@ document.getElementById('exportExcelBtn').addEventListener('click', ()=>{
       isNormal ? chamberLabel(b) : '',
       isNormal ? pipeMaterialText(b) : '',
       isNormal ? pipeDiameterText(b) : '',
+      b.needsSurvey ? '측량대기' : '정식측량',
       b.photoTeam ? `${b.photoTeam}팀` : '',
       b.photoFile||'',
       photoLabel(b),
@@ -796,6 +816,7 @@ function getFilteredIds(){
   if(statusHighlight) ids = ids.filter(id=>state.basins[id].status===statusHighlight);
   if(conditionFilter!=='all'){
     if(conditionFilter==='없음') ids = ids.filter(id=>!getConditions(state.basins[id]).length);
+    else if(conditionFilter==='__survey__') ids = ids.filter(id=>state.basins[id].needsSurvey);
     else ids = ids.filter(id=>hasCondition(state.basins[id], conditionFilter));
   }
   if(searchTerm.trim()){
@@ -807,9 +828,9 @@ function getFilteredIds(){
 function renderFilterTabs(){
   const wrap = document.getElementById('filterTabs');
   const all = state.order.map(id=>state.basins[id]).filter(Boolean);
-  const counts = { all: all.length, '없음': all.filter(b=>!getConditions(b).length).length };
+  const counts = { all: all.length, '없음': all.filter(b=>!getConditions(b).length).length, '__survey__': all.filter(b=>b.needsSurvey).length };
   CONDITION_ORDER.forEach(c=> counts[c] = all.filter(b=>hasCondition(b,c)).length );
-  const tabs = [['all','전체'], ['없음','없음'], ...CONDITION_ORDER.map(c=>[c, CONDITION_LABELS[c]])];
+  const tabs = [['all','전체'], ['없음','없음'], ...CONDITION_ORDER.map(c=>[c, CONDITION_LABELS[c]]), ['__survey__','📐 측량대기']];
   wrap.innerHTML = tabs.map(([key,label])=>`<div class="ftab ${conditionFilter===key?'active':''}" data-cf="${key}">${label} <span>${counts[key]||0}</span></div>`).join('');
 }
 document.getElementById('filterTabs').addEventListener('click', (e)=>{
@@ -852,7 +873,7 @@ function renderList(){
     return;
   }
   const sig = conditionFilter+'|'+statusHighlight+'|'+searchTerm+'|'+ids.map(id=>{
-    const b = state.basins[id]; return id+b.status+b.basinType+(b.conditions||[]).join(',')+(b.crossingNote||'');
+    const b = state.basins[id]; return id+b.status+b.basinType+(b.conditions||[]).join(',')+(b.crossingNote||'')+(b.needsSurvey?'1':'0');
   }).join(';');
   if(sig===_lastListSig) return;
   _lastListSig = sig;
@@ -864,7 +885,7 @@ function renderList(){
       ? (getConditions(b).length ? formatConditions(b) : '')
       : (b.crossingNote ? b.crossingNote.slice(0,30) : '');
     return `<div class="mh-card" data-id="${id}">
-      <span class="mh-id">${id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}</span>
+      <span class="mh-id">${id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}${b.needsSurvey ? '<span class="survey-badge">📐 측량대기</span>' : ''}</span>
       <div class="mh-status-row"><span class="dot" style="background:${info.color}"></span>${b.status}${summary ? ' · '+summary : ''}</div>
     </div>`;
   }).join('');
@@ -914,13 +935,14 @@ function sizeFieldHtml(prefix, presets, cur, label){
       <input type="text" id="${prefix}-sizeother" value="${cur.sizeOther||''}" placeholder="예: 0.5×0.6" style="margin-top:6px;display:${cur.sizeOption==='기타'?'block':'none'};">
     </div>`;
 }
-function optionFieldHtml(id, options, cur, label, placeholder){
+function optionFieldHtml(id, options, cur, label, placeholder, disabled){
   const opts = options.map(o=>`<option value="${o}" ${cur.option===o?'selected':''}>${o}</option>`).join('');
+  const dis = disabled ? 'disabled' : '';
   return `
     <div class="field">
       <label>${label}</label>
-      <select id="${id}-opt">${opts}<option value="기타" ${cur.option==='기타'?'selected':''}>기타(직접입력)</option></select>
-      <input type="text" id="${id}-other" value="${cur.other||''}" placeholder="${placeholder}" style="margin-top:6px;display:${cur.option==='기타'?'block':'none'};">
+      <select id="${id}-opt" ${dis}>${opts}<option value="기타" ${cur.option==='기타'?'selected':''}>기타(직접입력)</option></select>
+      <input type="text" id="${id}-other" value="${cur.other||''}" placeholder="${placeholder}" ${dis} style="margin-top:6px;display:${cur.option==='기타'?'block':'none'};">
     </div>`;
 }
 function renderDetail(){
@@ -935,10 +957,11 @@ function renderDetail(){
     return opts;
   };
   const isNormal = b.basinType==='일반받이';
+  const isJikha = hasCondition(b,'직하');
   panel.innerHTML = `
     <div class="d-header">
       <div style="flex:1;min-width:0;">
-        <div class="d-title">${b.id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}</div>
+        <div class="d-title">${b.id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}${b.needsSurvey ? '<span class="survey-badge">📐 측량대기</span>' : ''}</div>
         <div class="d-coords">X ${fmtCoord(b.x)}　Y ${fmtCoord(b.y)}　Z ${fmtCoord(b.z)}</div>
       </div>
       <button class="detail-close-btn" id="detailCloseBtn" title="닫기">✕</button>
@@ -950,6 +973,14 @@ function renderDetail(){
         <button class="sel-prog ${b.status==='진행중'?'active':''}" data-s="진행중">진행중</button>
         <button class="sel-done ${b.status==='완료'?'active':''}" data-s="완료">완료</button>
       </div>
+    </div>
+
+    <div class="field"><label>좌표 상태</label>
+      <div class="status-seg">
+        <button class="survey-seg done-active ${!b.needsSurvey?'active':''}" data-survey="done">정식측량 완료</button>
+        <button class="survey-seg ${b.needsSurvey?'active':''}" data-survey="pending">📐 측량대기(임시좌표)</button>
+      </div>
+      ${b.needsSurvey ? `<div class="mode-hint" style="color:#E53935;">현장에서 임시로 추가된 지점입니다. 정밀측량 후 좌표를 갱신하고 "정식측량 완료"로 바꿔주세요.</div>` : ''}
     </div>
 
     <div class="field"><label>받이 종류</label>
@@ -981,8 +1012,9 @@ function renderDetail(){
 
     <div class="subsection">
       <div class="sub-label">🔧 관 정보</div>
-      ${optionFieldHtml('pipe-material', PIPE_MATERIALS, b.pipeMaterial, '관재질', '직접 입력')}
-      ${optionFieldHtml('pipe-diameter', PIPE_DIAMETERS, b.pipeDiameter, '관경', '예: Ø300')}
+      ${isJikha ? `<div class="mode-hint" style="color:#3949AB;">직하 선택 시 관재질 HP · 관경 Ø300으로 자동 고정되며 수정이 비활성화됩니다.</div>` : ''}
+      ${optionFieldHtml('pipe-material', PIPE_MATERIALS, b.pipeMaterial, '관재질', '직접 입력', isJikha)}
+      ${optionFieldHtml('pipe-diameter', PIPE_DIAMETERS, b.pipeDiameter, '관경', '예: Ø300', isJikha)}
     </div>
 
     <div class="field"><label>받이상태 (해당되는 것 모두 선택)</label>
@@ -1049,6 +1081,13 @@ function renderDetail(){
       saveState().then(()=>showToast('저장됨'));
     });
   });
+  panel.querySelectorAll('[data-survey]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      b.needsSurvey = btn.dataset.survey==='pending';
+      renderDetail(); renderAll();
+      saveState().then(()=>showToast('저장됨'));
+    });
+  });
   panel.querySelectorAll('[data-cond]').forEach(chk=>{
     chk.addEventListener('change', ()=>{
       const c = chk.dataset.cond;
@@ -1056,6 +1095,10 @@ function renderDetail(){
       if(chk.checked) set.add(c); else set.delete(c);
       b.conditions = Array.from(set);
       if(!b.conditions.includes('기타')) b.conditionNote = '';
+      if(c==='직하' && chk.checked){
+        b.pipeMaterial.option = 'HP'; b.pipeMaterial.other = '';
+        b.pipeDiameter.option = 'Ø300'; b.pipeDiameter.other = '';
+      }
       renderDetail(); renderAll();
       saveState().then(()=>showToast('저장됨'));
     });
@@ -1075,6 +1118,7 @@ function renderDetail(){
     if(lidEl) lidEl.textContent = lidLabel(b) || '-';
     if(chEl) chEl.textContent = chamberLabel(b) || '-';
     if(phEl) phEl.textContent = photoLabel(b) || '-';
+    renderLabels();
   }
   function wireSize(prefix, target){
     const sel = document.getElementById(`${prefix}-sizeopt`);
@@ -1160,11 +1204,11 @@ function handleMapPlacementClick(latlng){
       showToast('이미 존재하는 번호라 위치만 갱신했습니다');
       state.basins[id].x = coords.x; state.basins[id].y = coords.y;
     }else{
-      state.basins[id] = blankRecord(id, coords.x, coords.y, 0);
+      state.basins[id] = blankRecord(id, coords.x, coords.y, 0, true);
       state.order.push(id);
     }
     saveState(); renderAll(); selectBasin(id);
-    showToast(`'${id}' 빗물받이가 추가되었습니다`);
+    showToast(`'${id}' 빗물받이가 추가되었습니다 (측량대기 - 정밀좌표 확인 필요)`);
     return true;
   }
   return false;
@@ -1190,7 +1234,8 @@ document.getElementById('addBasinNextBtn').addEventListener('click', ()=>{
 });
 
 /* ---------- Leaflet 지도 ---------- */
-let leafletMap = null, markerLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false;
+let leafletMap = null, markerLayer = null, labelLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false;
+let showLabels = true;
 const LocateControl = L.Control.extend({
   options:{ position:'topright' },
   onAdd: function(map){
@@ -1237,6 +1282,8 @@ function initLeaflet(){
   baseLayers.sat = L.layerGroup([satImg, satLabels]);
   baseLayers.map.addTo(leafletMap);
   markerLayer = L.layerGroup().addTo(leafletMap);
+  labelLayer = L.layerGroup().addTo(leafletMap);
+  leafletMap.on('zoomend', renderLabels);
 }
 function setBasemap(key){
   if(!leafletMap || currentBase===key) return;
@@ -1266,7 +1313,8 @@ function renderMap(){
     seen.add(id);
     const info = basinColorInfo(b);
     const dim = !activeSet.has(id);
-    const sig = info.color+'|'+(dim?'dim':'full')+'|'+(info.opacity);
+    const pending = !!b.needsSurvey;
+    const sig = info.color+'|'+(dim?'dim':'full')+'|'+(info.opacity)+'|'+(pending?'pending':'ok');
     let entry = markerIndex[id];
     if(!entry){
       const marker = L.circleMarker(ll, { radius:7, weight:2, color:'#fff' }).addTo(markerLayer);
@@ -1278,7 +1326,12 @@ function renderMap(){
       if(cur.lat!==ll[0] || cur.lng!==ll[1]) entry.marker.setLatLng(ll);
     }
     if(entry.sig !== sig){
-      entry.marker.setStyle({ fillColor: info.color, fillOpacity: dim ? 0.15 : info.opacity, opacity: dim ? 0.25 : 1 });
+      entry.marker.setStyle({
+        fillColor: info.color, fillOpacity: dim ? 0.15 : info.opacity, opacity: dim ? 0.25 : 1,
+        color: pending ? '#E53935' : '#fff',
+        dashArray: pending ? '3,2' : null,
+        weight: pending ? 3 : 2
+      });
       entry.sig = sig;
     }
     markerRefs.push({ marker: entry.marker, id });
@@ -1291,7 +1344,51 @@ function renderMap(){
     leafletMap.fitBounds(boundsPts, {padding:[60,60], maxZoom:17});
     hasFitBounds = true;
   }
+  renderLabels();
 }
+function labelLinesFor(b){
+  const lines = [];
+  if(b.needsSurvey) lines.push(['⚠', '측량대기']);
+  if(b.basinType==='일반받이'){
+    const lid = lidLabel(b), ch = chamberLabel(b);
+    if(lid) lines.push(['뚜껑', lid]);
+    if(ch) lines.push(['변실', ch]);
+  }else if(b.crossingNote){
+    lines.push(['내용', b.crossingNote.length>18 ? b.crossingNote.slice(0,18)+'…' : b.crossingNote]);
+  }
+  const ph = photoLabel(b);
+  if(ph) lines.push(['사진', ph]);
+  return lines;
+}
+function renderLabels(){
+  if(!leafletMap || !labelLayer) return;
+  labelLayer.clearLayers();
+  if(!showLabels) return;
+  const ids = getFilteredIds();
+  const activeSet = new Set(ids);
+  state.order.forEach(id=>{
+    if(!activeSet.has(id)) return;
+    const b = state.basins[id];
+    if(!b) return;
+    const ll = toLatLng(b.x, b.y);
+    if(!ll) return;
+    const lines = labelLinesFor(ensureBasinShape(b));
+    if(!lines.length) return;
+    const pt = leafletMap.latLngToLayerPoint(ll);
+    const labelPt = L.point(pt.x+26, pt.y-28);
+    const labelLatLng = leafletMap.layerPointToLatLng(labelPt);
+    L.polyline([ll, labelLatLng], {color:'#0D9488', weight:1.5, opacity:0.85, interactive:false}).addTo(labelLayer);
+    L.circleMarker(ll, {radius:2, weight:0, fillColor:'#0D9488', fillOpacity:0.9, interactive:false}).addTo(labelLayer);
+    const html = `<div class="basin-label-card"><div class="basin-label-id">${escapeHtml(b.id)}</div>${lines.map(([tag,val])=>`<div class="basin-label-row"><span class="basin-label-tag">${escapeHtml(tag)}</span>${escapeHtml(val)}</div>`).join('')}</div>`;
+    const icon = L.divIcon({ className:'basin-label-icon-wrap', html, iconSize:null, iconAnchor:[0,0] });
+    L.marker(labelLatLng, {icon, interactive:false}).addTo(labelLayer);
+  });
+}
+document.getElementById('labelToggleBtn').addEventListener('click', (e)=>{
+  showLabels = !showLabels;
+  e.currentTarget.classList.toggle('active', showLabels);
+  renderLabels();
+});
 function switchToMapView(){
   if(viewMode!=='map'){ viewMode='map'; renderCenter(); document.querySelectorAll('#viewModeToggle button').forEach(b=>b.classList.toggle('active', b.dataset.v==='map')); }
 }
@@ -1309,13 +1406,14 @@ function renderTable(){
   const ids = getFilteredIds();
   if(!ids.length){ host.innerHTML = '<div class="empty-note">표시할 데이터가 없습니다.</div>'; return; }
   host.innerHTML = `<table class="data-table"><thead><tr>
-    <th>받이번호</th><th>X</th><th>Y</th><th>Z</th><th>받이종류</th><th>상태</th><th>조사항목</th><th>관정보</th><th>조사자</th><th>조사일자</th>
+    <th>받이번호</th><th>X</th><th>Y</th><th>Z</th><th>받이종류</th><th>상태</th><th>조사항목</th><th>관정보</th><th>좌표상태</th><th>조사자</th><th>조사일자</th>
   </tr></thead><tbody>${ids.map(id=>{
     const b = ensureBasinShape(state.basins[id]);
     const isNormal = b.basinType==='일반받이';
     const condCell = isNormal ? (formatConditions(b)||'-') : (b.crossingNote ? b.crossingNote.slice(0,20) : '-');
     const pipeCell = isNormal ? (pipeInfoText(b)||'-') : '-';
-    return `<tr data-id="${id}"><td style="font-family:var(--mono);font-weight:700;">${id}</td><td>${fmtCoord(b.x)}</td><td>${fmtCoord(b.y)}</td><td>${fmtCoord(b.z)}</td><td>${b.basinType||'일반받이'}</td><td>${b.status}</td><td>${condCell}</td><td>${pipeCell}</td><td>${b.inspector||'-'}</td><td>${b.date||'-'}</td></tr>`;
+    const surveyCell = b.needsSurvey ? `<span style="color:#E53935;font-weight:700;">📐 측량대기</span>` : '정식측량';
+    return `<tr data-id="${id}"><td style="font-family:var(--mono);font-weight:700;">${id}</td><td>${fmtCoord(b.x)}</td><td>${fmtCoord(b.y)}</td><td>${fmtCoord(b.z)}</td><td>${b.basinType||'일반받이'}</td><td>${b.status}</td><td>${condCell}</td><td>${pipeCell}</td><td>${surveyCell}</td><td>${b.inspector||'-'}</td><td>${b.date||'-'}</td></tr>`;
   }).join('')}</tbody></table>`;
   host.querySelectorAll('tr[data-id]').forEach(tr=>{
     tr.addEventListener('click', ()=>selectBasin(tr.dataset.id));
