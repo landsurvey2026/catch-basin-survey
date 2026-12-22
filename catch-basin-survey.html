@@ -395,7 +395,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.7 · 2026-12-22';
+const APP_VERSION = 'v2.8 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1377,7 +1377,7 @@ function selectBasin(id){
   closeMenuModal();
   renderDetail();
   openDetailModal();
-  renderLabels();
+  flashLabel(id); // 선택 시 라벨을 5초간 보여주고, 이후엔 (입력창은 열려 있어도) 자동으로 사라짐
   startLockWatch(id);
   refreshMarkerStyle(prevId);
   refreshMarkerStyle(id);
@@ -1844,7 +1844,10 @@ function initLeaflet(){
   // 모양 크기는 그대로고, 터치 인식 범위만 넓어집니다. (주의: 별도의 캔버스 렌더러를 추가로 만들면
   // 캔버스 2장이 겹치면서 서로의 클릭을 가로채 선택 자체가 안 되는 문제가 있어 map 전체의 기본
   // 렌더러 "하나"로만 지정합니다.)
-  touchRenderer = L.canvas({ padding: 0.5, tolerance: 16 });
+  // tolerance 값을 너무 크게 주면 가까이 모여있는 받이들끼리 서로의 인식범위가 겹쳐서
+  // 오히려 특정 받이 근처를 눌러도 다른(특히 선택되어 맨 앞으로 온) 받이가 계속 선택되는
+  // 역효과가 났습니다. 손가락 터치에 도움이 되면서도 혼선이 적은 값으로 낮췄습니다.
+  touchRenderer = L.canvas({ padding: 0.5, tolerance: 6 });
   leafletMap = L.map(host, { zoomControl:false, scrollWheelZoom:true, doubleClickZoom:false, maxZoom:21, attributionControl:false, preferCanvas:true, renderer: touchRenderer }).setView([37.5665,126.9780], 12);
   L.control.zoom({position:'topright'}).addTo(leafletMap);
   leafletMap.addControl(new LocateControl({position:'topright'}));
@@ -1904,9 +1907,11 @@ function refreshMarkerStyle(id){
   const entry = markerIndex[id];
   const b = state.basins[id];
   if(!entry || !b) return;
-  const { sig, style, isSelected } = markerStyleFor(id, b, lastActiveSet);
+  const { sig, style } = markerStyleFor(id, b, lastActiveSet);
   entry.marker.setStyle(style);
-  if(isSelected) entry.marker.bringToFront();
+  // 주의: 선택된 마커를 bringToFront()로 맨 앞에 두면, 그 마커의 클릭 인식 범위(tolerance)가
+  // 이웃한 다른 받이 위까지 "항상 이기는" 식으로 계속 가로채서, 바로 옆 받이를 눌러도 선택되지
+  // 않는 문제가 있었습니다. 그래서 색상/크기로만 강조하고 그리기 순서는 건드리지 않습니다.
   entry.sig = sig;
 }
 function renderMap(){
@@ -1942,7 +1947,6 @@ function renderMap(){
     }
     if(entry.sig !== sig){
       entry.marker.setStyle(style);
-      if(isSelected) entry.marker.bringToFront();
       entry.sig = sig;
     }
     markerRefs.push({ marker: entry.marker, id });
@@ -1975,8 +1979,9 @@ function renderLabels(){
   if(!leafletMap || !labelLayer) return;
   labelLayer.clearLayers();
   if(!showLabels) return;
+  // 주의: 선택된(selectedId) 받이라도 무조건 라벨을 보여주지 않습니다 — 요청대로 "선택/입력 후 5초만"
+  // 보이고, 그 뒤엔 입력창이 계속 열려 있어도 지도 라벨은 사라집니다(다시 수정하면 5초간 재등장).
   const visibleIds = new Set(labelFlash.keys());
-  if(selectedId) visibleIds.add(selectedId);
   visibleIds.forEach(id=>{
     const b = state.basins[id];
     if(!b) return;
