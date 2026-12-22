@@ -395,7 +395,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.8 · 2026-12-22';
+const APP_VERSION = 'v2.9 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -887,6 +887,62 @@ function decodeDxfBuffer(buf){
     try{ return new TextDecoder('euc-kr').decode(buf); }catch(e2){ return new TextDecoder('utf-8').decode(buf); }
   }
 }
+// 도면에서 하나로 이어진 배관을 LINE 엔티티 여러 개(끝점과 시작점이 맞닿은 짧은 선분들)로
+// 쪼개서 그린 경우가 많습니다. 끝점이 서로 맞닿은 선분들을 하나의 polyline으로 이어 붙이고,
+// 실제로 끊어져 있는(맞닿지 않는) 선만 별개로 남겨둡니다.
+function snapKeyXY(pt, tol){
+  return Math.round(pt[0]/tol) + ',' + Math.round(pt[1]/tol);
+}
+function mergeConnectedSegments(segs, tol){
+  tol = tol || 0.01;
+  const n = segs.length;
+  const used = new Array(n).fill(false);
+  const endpointMap = new Map();
+  function addEnd(key, rec){
+    if(!endpointMap.has(key)) endpointMap.set(key, []);
+    endpointMap.get(key).push(rec);
+  }
+  segs.forEach((seg, idx)=>{
+    if(!seg || seg.length < 2) return;
+    addEnd(snapKeyXY(seg[0], tol), {idx, end:'start'});
+    addEnd(snapKeyXY(seg[seg.length-1], tol), {idx, end:'end'});
+  });
+  const merged = [];
+  for(let idx=0; idx<n; idx++){
+    if(used[idx] || !segs[idx] || segs[idx].length < 2) continue;
+    used[idx] = true;
+    let chain = segs[idx].slice();
+    let guard = 0;
+    let extended = true;
+    while(extended && guard++ < n + 5){
+      extended = false;
+      const tailKey = snapKeyXY(chain[chain.length-1], tol);
+      const candidates = endpointMap.get(tailKey) || [];
+      for(const c of candidates){
+        if(used[c.idx]) continue;
+        const seg2 = segs[c.idx];
+        if(c.end === 'start') chain = chain.concat(seg2.slice(1));
+        else chain = chain.concat(seg2.slice().reverse().slice(1));
+        used[c.idx] = true; extended = true; break;
+      }
+    }
+    guard = 0; extended = true;
+    while(extended && guard++ < n + 5){
+      extended = false;
+      const headKey = snapKeyXY(chain[0], tol);
+      const candidates = endpointMap.get(headKey) || [];
+      for(const c of candidates){
+        if(used[c.idx]) continue;
+        const seg2 = segs[c.idx];
+        if(c.end === 'end') chain = seg2.slice(0, seg2.length-1).concat(chain);
+        else chain = seg2.slice().reverse().slice(0, seg2.length-1).concat(chain);
+        used[c.idx] = true; extended = true; break;
+      }
+    }
+    merged.push(chain);
+  }
+  return merged;
+}
 function dxfEntityCount(layers){
   return Object.values(layers).reduce((sum, arr)=>sum+arr.length, 0);
 }
@@ -911,7 +967,8 @@ function updateDxfStatusHint(){
   if(!names.length){ hint.textContent = '아직 업로드된 DXF가 없습니다.'; return; }
   const total = dxfEntityCount(layers);
   const crossingName = state.cad.crossingLayerName || '';
-  const crossingCount = crossingName && layers[crossingName] ? layers[crossingName].length : 0;
+  // 끝점이 맞닿은 짧은 선분들은 하나로 이어 붙인 뒤의 개수(실제 클릭 가능한 선 개수)를 보여줍니다.
+  const crossingCount = crossingName && layers[crossingName] ? mergeConnectedSegments(layers[crossingName], 0.01).length : 0;
   hint.textContent = crossingName
     ? `레이어 ${names.length}개 · 선분 ${total}개 (횡단하수거 "${crossingName}": ${crossingCount}개 클릭 가능)`
     : `레이어 ${names.length}개 · 선분 ${total}개 (횡단하수거 레이어를 선택해주세요)`;
@@ -1047,12 +1104,15 @@ function renderCadLayer(){
     const st = styles[layerName] || { color:'#4A90D9', visible:true };
     if(st.visible === false) return;
     const isCrossing = !!crossingName && layerName === crossingName;
-    const latlngSets = layers[layerName].map(pts=> pts.map(([x,y])=>toLatLng(x,y)).filter(Boolean)).filter(a=>a.length>=2);
-    if(!latlngSets.length) return;
     if(isCrossing){
       // 횡단하수거 레이어는 끊어진 선 하나하나를 별개 지점으로 다뤄야 하므로(클릭/하이라이트가
       // 그 선 하나에만 적용되도록) 성능 최적화용 멀티라인 병합을 하지 않고 선분별로 개별 객체를 만듭니다.
-      // (이 레이어는 보통 전체 배관망보다 훨씬 적은 수의 선이라 개별 생성해도 느려지지 않습니다.)
+      // 다만 도면에서 끝점이 서로 맞닿은 짧은 선분들(LINE 여러 개)로 쪼개져 그려진 경우는
+      // 먼저 하나의 연결된 polyline으로 이어 붙인 뒤(mergeConnectedSegments), 실제로 끊어져
+      // 있는 선만 개별 객체로 남깁니다.
+      const mergedSegs = mergeConnectedSegments(layers[layerName], 0.01);
+      const latlngSets = mergedSegs.map(pts=> pts.map(([x,y])=>toLatLng(x,y)).filter(Boolean)).filter(a=>a.length>=2);
+      if(!latlngSets.length) return;
       latlngSets.forEach(latlngs=>{
         const pl = L.polyline(latlngs, { color: st.color || '#FB8C00', weight:4, opacity:0.9, interactive:true });
         pl.on('click', (e)=>{ L.DomEvent.stopPropagation(e); handleCrossingLineClick(e.latlng); });
@@ -1063,6 +1123,8 @@ function renderCadLayer(){
       });
     }else{
       // 배경용 비(非)클릭 레이어는 개수가 많을 수 있어 레이어당 객체 1개(멀티라인)로 묶어 성능을 지킵니다.
+      const latlngSets = layers[layerName].map(pts=> pts.map(([x,y])=>toLatLng(x,y)).filter(Boolean)).filter(a=>a.length>=2);
+      if(!latlngSets.length) return;
       const pl = L.polyline(latlngSets, { color: st.color || '#4A90D9', weight:2, opacity:0.6, dashArray:'4,4', interactive:false });
       group.addLayer(pl);
     }
