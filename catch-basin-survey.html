@@ -392,7 +392,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.1 · 2026-12-22';
+const APP_VERSION = 'v2.2 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1046,19 +1046,23 @@ function renderCadLayer(){
     const isCrossing = !!crossingName && layerName === crossingName;
     const latlngSets = layers[layerName].map(pts=> pts.map(([x,y])=>toLatLng(x,y)).filter(Boolean)).filter(a=>a.length>=2);
     if(!latlngSets.length) return;
-    const pl = L.polyline(latlngSets, {
-      color: st.color || (isCrossing ? '#FB8C00' : '#4A90D9'),
-      weight: isCrossing ? 4 : 2,
-      opacity: isCrossing ? 0.9 : 0.6,
-      dashArray: isCrossing ? null : '4,4',
-      interactive: isCrossing
-    });
     if(isCrossing){
-      pl.on('click', (e)=>{ L.DomEvent.stopPropagation(e); handleCrossingLineClick(e.latlng); });
-      pl.on('mouseover', ()=>pl.setStyle({weight:6}));
-      pl.on('mouseout', ()=>pl.setStyle({weight:4}));
+      // 횡단하수거 레이어는 끊어진 선 하나하나를 별개 지점으로 다뤄야 하므로(클릭/하이라이트가
+      // 그 선 하나에만 적용되도록) 성능 최적화용 멀티라인 병합을 하지 않고 선분별로 개별 객체를 만듭니다.
+      // (이 레이어는 보통 전체 배관망보다 훨씬 적은 수의 선이라 개별 생성해도 느려지지 않습니다.)
+      latlngSets.forEach(latlngs=>{
+        const pl = L.polyline(latlngs, { color: st.color || '#FB8C00', weight:4, opacity:0.9, interactive:true });
+        pl.on('click', (e)=>{ L.DomEvent.stopPropagation(e); handleCrossingLineClick(e.latlng); });
+        pl.on('dblclick', (e)=>{ L.DomEvent.stopPropagation(e); });
+        pl.on('mouseover', ()=>pl.setStyle({weight:7}));
+        pl.on('mouseout', ()=>pl.setStyle({weight:4}));
+        group.addLayer(pl);
+      });
+    }else{
+      // 배경용 비(非)클릭 레이어는 개수가 많을 수 있어 레이어당 객체 1개(멀티라인)로 묶어 성능을 지킵니다.
+      const pl = L.polyline(latlngSets, { color: st.color || '#4A90D9', weight:2, opacity:0.6, dashArray:'4,4', interactive:false });
+      group.addLayer(pl);
     }
-    group.addLayer(pl);
   });
   if(showCad) group.addTo(leafletMap);
   cadLayerGroup = group;
@@ -1764,6 +1768,40 @@ const AddBasinControl = L.Control.extend({
     return container;
   }
 });
+/* ---------- VWorld 주소 조회(역지오코딩) ---------- */
+async function vworldReverseGeocode(lat, lng, type){
+  const url = `https://api.vworld.kr/req/address?service=address&request=getAddress&version=2.0&crs=EPSG:4326&point=${lng},${lat}&type=${type}&key=${VWORLD_KEY}`;
+  try{
+    const res = await fetch(url);
+    if(!res.ok) return null;
+    const data = await res.json();
+    const r = data && data.response;
+    if(r && r.status === 'OK' && r.result && r.result.length) return r.result[0].text;
+    return null;
+  }catch(e){ return null; }
+}
+async function showAddressPopup(latlng){
+  const popup = L.popup({ closeButton:true, maxWidth:260 })
+    .setLatLng(latlng)
+    .setContent('<div style="font-size:12px;color:#333;">주소 조회 중...</div>')
+    .openOn(leafletMap);
+  const [road, parcel] = await Promise.all([
+    vworldReverseGeocode(latlng.lat, latlng.lng, 'ROAD'),
+    vworldReverseGeocode(latlng.lat, latlng.lng, 'PARCEL')
+  ]);
+  // 팝업이 그 사이 닫혔으면(다른 곳 클릭 등) 갱신하지 않음
+  if(!leafletMap.hasLayer(popup)) return;
+  let html;
+  if(!road && !parcel){
+    html = '<div style="font-size:12px;color:#333;">이 위치의 주소를 찾을 수 없습니다.<br>(건물이 없는 곳이거나 VWorld 키의 주소 API 권한을 확인해주세요)</div>';
+  }else{
+    html = `<div style="font-size:12px;color:#222;line-height:1.7;min-width:170px;">
+      ${road ? `<div><b>도로명</b><br>${escapeHtml(road)}</div>` : ''}
+      ${parcel ? `<div style="margin-top:${road?'6px':'0'};"><b>지번</b><br>${escapeHtml(parcel)}</div>` : ''}
+    </div>`;
+  }
+  popup.setContent(html);
+}
 function initLeaflet(){
   if(leafletMap) return;
   const host = document.getElementById('mapHost');
@@ -1774,6 +1812,7 @@ function initLeaflet(){
   L.control.attribution({prefix:false, position:'bottomright'}).addTo(leafletMap);
 
   leafletMap.on('click', (e)=>{ if(moveModeId || addModeId) handleMapPlacementClick(e.latlng); });
+  leafletMap.on('dblclick', (e)=>{ if(moveModeId || addModeId) return; showAddressPopup(e.latlng); });
 
   const tileOpts = { maxZoom:21, maxNativeZoom:19, tileSize:256 };
   baseLayers.map = L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Base/{z}/{y}/{x}.png`, tileOpts);
@@ -1819,6 +1858,7 @@ function renderMap(){
     if(!entry){
       const marker = L.circleMarker(ll, { radius:7, weight:2, color:'#fff' }).addTo(markerLayer);
       marker.on('click', ()=>{ selectBasin(id); });
+      marker.on('dblclick', (e)=>{ L.DomEvent.stopPropagation(e); });
       entry = { marker, sig:null };
       markerIndex[id] = entry;
     }else{
