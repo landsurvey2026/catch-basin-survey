@@ -270,6 +270,11 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
             </select>
             <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px;">실제로 읽힌 레이어 목록에서 직접 고르기 때문에 이름이 달라도 정확히 선택됩니다.</div>
           </div>
+          <div class="field" style="margin-top:8px;">
+            <label>끊어진 선 연결 허용오차: <span id="cadMergeTolValue">1.0</span>m</label>
+            <input type="range" id="cadMergeTolInput" min="0" max="5" step="0.1" value="1.0" style="width:100%;">
+            <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px;">도면에서 점선처럼 짧게 쪼개 그려진 선을 하나로 이어 붙이는 거리입니다. 값을 올리면 더 멀리 떨어진 선도 이어지고, 0으로 하면 전혀 연결하지 않습니다. 실제 받이 간격보다는 작게 맞춰주세요.</div>
+          </div>
           <div class="mode-hint" id="dxfStatusHint">아직 업로드된 DXF가 없습니다.</div>
           <div id="dxfLayerList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:220px;overflow-y:auto;"></div>
           <button id="dxfClearBtn" style="width:100%;margin-top:8px;background:rgba(211,47,47,0.08);border:1px solid var(--st-bad);color:var(--st-bad);border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">🗑 CAD 선형 삭제</button>
@@ -395,7 +400,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.9 · 2026-12-22';
+const APP_VERSION = 'v2.10 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -520,10 +525,11 @@ function ensureStateDefaults(){
   if(!state.order) state.order = [];
   if(!state.basins) state.basins = {};
   if(!state.inspectors) state.inspectors = [];
-  if(!state.cad) state.cad = { layers:{}, crossingLayerName:'', layerStyle:{} };
+  if(!state.cad) state.cad = { layers:{}, crossingLayerName:'', layerStyle:{}, mergeTol:1.0 };
   if(!state.cad.layers) state.cad.layers = {};
   if(state.cad.crossingLayerName === undefined) state.cad.crossingLayerName = '';
   if(!state.cad.layerStyle) state.cad.layerStyle = {};
+  if(typeof state.cad.mergeTol !== 'number') state.cad.mergeTol = 1.0;
   ensureCadLayerStyles();
   Object.keys(state.basins).forEach(id=> ensureBasinShape(state.basins[id]));
 }
@@ -894,7 +900,8 @@ function snapKeyXY(pt, tol){
   return Math.round(pt[0]/tol) + ',' + Math.round(pt[1]/tol);
 }
 function mergeConnectedSegments(segs, tol){
-  tol = tol || 0.01;
+  tol = tol || 0;
+  if(tol <= 0) return segs.filter(s=>s && s.length>=2); // 0이면 연결하지 않고 원본 그대로 사용
   const n = segs.length;
   const used = new Array(n).fill(false);
   const endpointMap = new Map();
@@ -968,7 +975,7 @@ function updateDxfStatusHint(){
   const total = dxfEntityCount(layers);
   const crossingName = state.cad.crossingLayerName || '';
   // 끝점이 맞닿은 짧은 선분들은 하나로 이어 붙인 뒤의 개수(실제 클릭 가능한 선 개수)를 보여줍니다.
-  const crossingCount = crossingName && layers[crossingName] ? mergeConnectedSegments(layers[crossingName], 0.01).length : 0;
+  const crossingCount = crossingName && layers[crossingName] ? mergeConnectedSegments(layers[crossingName], state.cad.mergeTol || 1.0).length : 0;
   hint.textContent = crossingName
     ? `레이어 ${names.length}개 · 선분 ${total}개 (횡단하수거 "${crossingName}": ${crossingCount}개 클릭 가능)`
     : `레이어 ${names.length}개 · 선분 ${total}개 (횡단하수거 레이어를 선택해주세요)`;
@@ -981,6 +988,14 @@ function renderCrossingSelect(){
   sel.disabled = false;
   const cur = state.cad.crossingLayerName || '';
   sel.innerHTML = '<option value="">(클릭 등록 기능 끄기)</option>' + names.map(n=>`<option value="${escapeHtml(n)}" ${n===cur?'selected':''}>${escapeHtml(n)} (${state.cad.layers[n].length}개)</option>`).join('');
+}
+function syncCadMergeTolUI(){
+  const input = document.getElementById('cadMergeTolInput');
+  const label = document.getElementById('cadMergeTolValue');
+  if(!input || !label) return;
+  const v = (state.cad && typeof state.cad.mergeTol==='number') ? state.cad.mergeTol : 1.0;
+  input.value = v;
+  label.textContent = v.toFixed(1);
 }
 function renderDxfLayerList(){
   const wrap = document.getElementById('dxfLayerList');
@@ -1023,7 +1038,17 @@ document.getElementById('crossingLayerNameSelect').addEventListener('change', (e
   renderCadLayer();
   renderDxfLayerList();
   updateDxfStatusHint();
+  syncCadMergeTolUI();
 });
+document.getElementById('cadMergeTolInput').addEventListener('input', (e)=>{
+  const v = parseFloat(e.target.value);
+  state.cad.mergeTol = isFinite(v) ? v : 1.0;
+  document.getElementById('cadMergeTolValue').textContent = state.cad.mergeTol.toFixed(1);
+  markCadDirty();
+  renderCadLayer();
+  updateDxfStatusHint();
+});
+document.getElementById('cadMergeTolInput').addEventListener('change', ()=>{ saveState(); });
 document.getElementById('dxfInput').addEventListener('change', async (e)=>{
   const file = e.target.files[0];
   if(!file) return;
@@ -1044,6 +1069,7 @@ document.getElementById('dxfInput').addEventListener('change', async (e)=>{
     renderCrossingSelect();
     renderDxfLayerList();
     updateDxfStatusHint();
+  syncCadMergeTolUI();
     showToast(`DXF 업로드 완료 · 레이어 ${names.length}개 · 선분 ${dxfEntityCount(layers)}개`);
   }catch(err){
     showToast('DXF 읽기 실패: ' + err.message);
@@ -1062,6 +1088,7 @@ document.getElementById('dxfClearBtn').addEventListener('click', async ()=>{
   renderCrossingSelect();
   renderDxfLayerList();
   updateDxfStatusHint();
+  syncCadMergeTolUI();
   showToast('CAD 선형이 삭제되었습니다');
 });
 
@@ -1110,7 +1137,7 @@ function renderCadLayer(){
       // 다만 도면에서 끝점이 서로 맞닿은 짧은 선분들(LINE 여러 개)로 쪼개져 그려진 경우는
       // 먼저 하나의 연결된 polyline으로 이어 붙인 뒤(mergeConnectedSegments), 실제로 끊어져
       // 있는 선만 개별 객체로 남깁니다.
-      const mergedSegs = mergeConnectedSegments(layers[layerName], 0.01);
+      const mergedSegs = mergeConnectedSegments(layers[layerName], state.cad.mergeTol || 1.0);
       const latlngSets = mergedSegs.map(pts=> pts.map(([x,y])=>toLatLng(x,y)).filter(Boolean)).filter(a=>a.length>=2);
       if(!latlngSets.length) return;
       latlngSets.forEach(latlngs=>{
@@ -2193,6 +2220,7 @@ let lastCadSig = null;
   renderCrossingSelect();
   renderDxfLayerList();
   updateDxfStatusHint();
+  syncCadMergeTolUI();
   renderAll();
   setInterval(async ()=>{
     const active = document.activeElement;
@@ -2214,6 +2242,7 @@ let lastCadSig = null;
             renderCrossingSelect();
             renderDxfLayerList();
             updateDxfStatusHint();
+  syncCadMergeTolUI();
           }
         }
       }catch(e){ firebaseHealthy = false; updateSyncBadge(); }
