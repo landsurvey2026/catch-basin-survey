@@ -141,7 +141,8 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
    클릭(포인터 이벤트)을 가로채지 않는 장식용 요소로만 둡니다. 닫기는 ✕ 버튼으로만 합니다. */
 .detail-backdrop{display:none;position:fixed;inset:0;background:transparent;z-index:920;pointer-events:none;}
 .detail-backdrop.open{display:block;}
-.detail-modal{display:none;position:fixed;top:173px;right:20px;width:320px;max-height:calc(100vh - 203px);background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 24px 60px rgba(10,15,25,0.35);z-index:921;overflow:hidden;border-top:3px solid var(--accent);}
+.detail-modal{display:none;position:fixed;top:173px;right:20px;width:320px;max-height:calc(100vh - 203px);background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 24px 60px rgba(10,15,25,0.35);z-index:921;overflow:hidden;border-top:3px solid var(--accent);transition:background .2s;}
+.detail-modal.is-done{background:#0E2A1C;border-top-color:var(--st-done);}
 .detail-modal.open{display:flex;flex-direction:column;}
 .detail-panel{padding:16px;overflow-y:auto;flex:1;min-height:0;}
 .d-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:14px;gap:8px;}
@@ -394,7 +395,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.6 · 2026-12-22';
+const APP_VERSION = 'v2.7 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1438,6 +1439,7 @@ function renderDetail(){
   };
   const isNormal = b.basinType==='일반받이';
   const isJikha = hasCondition(b,'직하');
+  document.getElementById('detailModal').classList.toggle('is-done', b.status==='완료');
   panel.innerHTML = `
     <div class="d-header">
       <div style="flex:1;min-width:0;">
@@ -1746,11 +1748,12 @@ document.getElementById('addBasinNextBtn').addEventListener('click', ()=>{
 /* ---------- Leaflet 지도 ---------- */
 let leafletMap = null, markerLayer = null, labelLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false, touchRenderer = null;
 let showLabels = true;
-const labelFlash = new Map(); // id -> timeoutId, 선택 해제 후에도 10초간 라벨을 보여주기 위한 타이머
+const LABEL_FLASH_MS = 5000; // 받이속성 라벨이 선택/입력 후 화면에 유지되는 시간
+const labelFlash = new Map(); // id -> timeoutId, 선택 해제 후에도 잠시 라벨을 보여주기 위한 타이머
 function flashLabel(id){
   if(!id) return;
   if(labelFlash.has(id)) clearTimeout(labelFlash.get(id));
-  const t = setTimeout(()=>{ labelFlash.delete(id); renderLabels(); }, 10000);
+  const t = setTimeout(()=>{ labelFlash.delete(id); renderLabels(); }, LABEL_FLASH_MS);
   labelFlash.set(id, t);
   renderLabels();
 }
@@ -1908,6 +1911,9 @@ function refreshMarkerStyle(id){
 }
 function renderMap(){
   initLeaflet();
+  // CAD 선형(횡단하수거 포함)을 받이 마커보다 먼저 그려서, 마커와 겹칠 때 항상 마커 클릭이
+  // 우선되도록 합니다(나중에 그려진 것이 클릭 판정에서 우선순위를 가짐).
+  renderCadLayer();
   const ids = getFilteredIds();
   const activeSet = new Set(ids);
   lastActiveSet = activeSet;
@@ -1950,7 +1956,6 @@ function renderMap(){
     hasFitBounds = true;
   }
   renderLabels();
-  renderCadLayer();
 }
 function labelLinesFor(b){
   const lines = [];
