@@ -367,7 +367,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v1.8 · 2026-12-18';
+const APP_VERSION = 'v1.9 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -380,7 +380,7 @@ function fbEndpoint(path){ return `${FIREBASE_URL}/${path}.json`; }
 const useFirebase = () => !!FIREBASE_URL;
 
 /* VWorld 지도 API 키 - 기존 원형관로 프로그램에서 쓰시던 키를 그대로 넣어주세요 (공개 지도타일용 키라 재사용 가능합니다) */
-const VWORLD_KEY = 'C4DA8041-6991-371D-9C2B-F8C2BCC78E5E';
+const VWORLD_KEY = '085629E1-A86D-4591-B2A8-B44E900B4866';
 
 function fmtCoord(v){
   const n = Number(v);
