@@ -137,7 +137,9 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .search-input-wrap input{width:100%;background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:7px;font-size:12px;}
 
 /* ---------- detail panel (floating) ---------- */
-.detail-backdrop{display:none;position:fixed;inset:0;background:transparent;z-index:920;}
+/* 입력창이 떠 있는 동안에도 지도를 움직이거나 다른 받이를 누를 수 있도록, 배경을 더 이상
+   클릭(포인터 이벤트)을 가로채지 않는 장식용 요소로만 둡니다. 닫기는 ✕ 버튼으로만 합니다. */
+.detail-backdrop{display:none;position:fixed;inset:0;background:transparent;z-index:920;pointer-events:none;}
 .detail-backdrop.open{display:block;}
 .detail-modal{display:none;position:fixed;top:173px;right:20px;width:320px;max-height:calc(100vh - 203px);background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 24px 60px rgba(10,15,25,0.35);z-index:921;overflow:hidden;border-top:3px solid var(--accent);}
 .detail-modal.open{display:flex;flex-direction:column;}
@@ -187,7 +189,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
   .dash{grid-template-columns:repeat(4,1fr);}
   .menu-modal{left:10px;right:10px;width:auto;top:auto;bottom:10px;max-height:78vh;border-radius:14px;}
   .menu-modal.stats-wide{width:auto;max-height:80vh;}
-  .detail-modal{left:10px;right:10px;width:auto;top:auto;bottom:10px;max-height:70vh;border-radius:14px;}
+  .detail-modal{left:10px;right:10px;width:auto;top:auto;bottom:10px;max-height:48vh;border-radius:14px;}
   .list-grid{grid-template-columns:1fr 1fr;}
   .hd-title{font-size:14px;}
   .top-toolbar button{padding:6px 9px;font-size:11px;}
@@ -392,7 +394,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.3 · 2026-12-22';
+const APP_VERSION = 'v2.4 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1051,7 +1053,7 @@ function renderCadLayer(){
       // 그 선 하나에만 적용되도록) 성능 최적화용 멀티라인 병합을 하지 않고 선분별로 개별 객체를 만듭니다.
       // (이 레이어는 보통 전체 배관망보다 훨씬 적은 수의 선이라 개별 생성해도 느려지지 않습니다.)
       latlngSets.forEach(latlngs=>{
-        const pl = L.polyline(latlngs, { color: st.color || '#FB8C00', weight:4, opacity:0.9, interactive:true });
+        const pl = L.polyline(latlngs, { color: st.color || '#FB8C00', weight:4, opacity:0.9, interactive:true, renderer: touchRenderer });
         pl.on('click', (e)=>{ L.DomEvent.stopPropagation(e); handleCrossingLineClick(e.latlng); });
         pl.on('dblclick', (e)=>{ L.DomEvent.stopPropagation(e); });
         pl.on('mouseover', ()=>pl.setStyle({weight:7}));
@@ -1365,14 +1367,26 @@ function closeDetailModal(){
   stopLockWatch();
   if(prevId) flashLabel(prevId); // 선택 해제 후에도 잠시(10초) 라벨을 보여줌
   else renderLabels();
+  refreshMarkerStyle(prevId);
+  refreshSelectedRowStyle(prevId);
 }
 function selectBasin(id){
+  const prevId = selectedId;
   selectedId = id;
   closeMenuModal();
   renderDetail();
   openDetailModal();
   renderLabels();
   startLockWatch(id);
+  refreshMarkerStyle(prevId);
+  refreshMarkerStyle(id);
+  refreshSelectedRowStyle(prevId);
+  refreshSelectedRowStyle(id);
+}
+function refreshSelectedRowStyle(id){
+  if(!id) return;
+  const tr = document.querySelector(`#tableHost tr[data-id="${CSS.escape(id)}"]`);
+  if(tr) tr.style.background = (id===selectedId) ? 'rgba(13,148,136,0.18)' : '';
 }
 function focusOnMap(id){
   const b = state.basins[id];
@@ -1730,7 +1744,7 @@ document.getElementById('addBasinNextBtn').addEventListener('click', ()=>{
 });
 
 /* ---------- Leaflet 지도 ---------- */
-let leafletMap = null, markerLayer = null, labelLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false;
+let leafletMap = null, markerLayer = null, labelLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false, touchRenderer = null;
 let showLabels = true;
 const labelFlash = new Map(); // id -> timeoutId, 선택 해제 후에도 10초간 라벨을 보여주기 위한 타이머
 function flashLabel(id){
@@ -1822,16 +1836,20 @@ async function showAddressPopup(latlng){
 function initLeaflet(){
   if(leafletMap) return;
   const host = document.getElementById('mapHost');
-  leafletMap = L.map(host, { zoomControl:false, scrollWheelZoom:true, doubleClickZoom:false, maxZoom:21, attributionControl:false, preferCanvas:true }).setView([37.5665,126.9780], 12);
+  leafletMap = L.map(host, { zoomControl:false, scrollWheelZoom:true, doubleClickZoom:false, maxZoom:23, attributionControl:false, preferCanvas:true }).setView([37.5665,126.9780], 12);
   L.control.zoom({position:'topright'}).addTo(leafletMap);
   leafletMap.addControl(new LocateControl({position:'topright'}));
   leafletMap.addControl(new AddBasinControl({position:'topright'}));
   L.control.attribution({prefix:false, position:'bottomright'}).addTo(leafletMap);
 
+  // 겹쳐 있거나 짧은 요소(받이 마커·횡단하수거 CAD 선)를 손가락으로도 쉽게 선택할 수 있도록,
+  // 실제 그려지는 모양보다 클릭 인식 범위를 더 넓게 잡는 캔버스 렌더러입니다(화면에 보이는 크기는 그대로).
+  touchRenderer = L.canvas({ padding: 0.5, tolerance: 16 });
+
   leafletMap.on('click', (e)=>{ if(moveModeId || addModeId) handleMapPlacementClick(e.latlng); });
   leafletMap.on('dblclick', (e)=>{ if(moveModeId || addModeId) return; showAddressPopup(e.latlng); });
 
-  const tileOpts = { maxZoom:21, maxNativeZoom:19, tileSize:256 };
+  const tileOpts = { maxZoom:23, maxNativeZoom:19, tileSize:256 };
   baseLayers.map = L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Base/{z}/{y}/{x}.png`, tileOpts);
   const satImg = L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/{z}/{y}/{x}.jpeg`, tileOpts);
   const satLabels = L.tileLayer(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Hybrid/{z}/{y}/{x}.png`, tileOpts);
@@ -1854,10 +1872,38 @@ document.getElementById('basemapToggle').addEventListener('click', (e)=>{
 
 let markerIndex = {}; // id -> {marker, sig}
 let markerRefs = [];
+let lastActiveSet = new Set(); // 가장 최근 renderMap()에서 쓰인 "필터에 걸리는 받이" 집합(선택 하이라이트 갱신용 캐시)
+function markerStyleFor(id, b, activeSet){
+  const info = basinColorInfo(b);
+  const dim = !activeSet.has(id);
+  const pending = !!b.needsSurvey;
+  const isSelected = id === selectedId;
+  const sig = info.color+'|'+(dim?'dim':'full')+'|'+(info.opacity)+'|'+(pending?'pending':'ok')+'|'+(isSelected?'sel':'');
+  const style = {
+    fillColor: info.color, fillOpacity: dim ? 0.15 : info.opacity, opacity: dim ? 0.25 : 1,
+    color: isSelected ? '#FFD54F' : (pending ? '#E53935' : '#fff'),
+    dashArray: isSelected ? null : (pending ? '3,2' : null),
+    weight: isSelected ? 4 : (pending ? 3 : 2),
+    radius: isSelected ? 10 : 7
+  };
+  return { sig, style, isSelected };
+}
+// 받이를 선택/해제할 때 전체 지도를 다시 그리지 않고 마커 1~2개 스타일만 즉시 갱신합니다(대량 데이터에서도 빠름).
+function refreshMarkerStyle(id){
+  if(!id) return;
+  const entry = markerIndex[id];
+  const b = state.basins[id];
+  if(!entry || !b) return;
+  const { sig, style, isSelected } = markerStyleFor(id, b, lastActiveSet);
+  entry.marker.setStyle(style);
+  if(isSelected) entry.marker.bringToFront();
+  entry.sig = sig;
+}
 function renderMap(){
   initLeaflet();
   const ids = getFilteredIds();
   const activeSet = new Set(ids);
+  lastActiveSet = activeSet;
   const seen = new Set();
   markerRefs = [];
   const boundsPts = [];
@@ -1867,13 +1913,12 @@ function renderMap(){
     const ll = toLatLng(b.x, b.y);
     if(!ll) return;
     seen.add(id);
-    const info = basinColorInfo(b);
-    const dim = !activeSet.has(id);
-    const pending = !!b.needsSurvey;
-    const sig = info.color+'|'+(dim?'dim':'full')+'|'+(info.opacity)+'|'+(pending?'pending':'ok');
+    const { sig, style, isSelected } = markerStyleFor(id, b, activeSet);
     let entry = markerIndex[id];
     if(!entry){
-      const marker = L.circleMarker(ll, { radius:7, weight:2, color:'#fff' }).addTo(markerLayer);
+      // renderer: touchRenderer — 핸드폰/태블릿에서 손가락으로 눌렀을 때 실제 원보다 넓은 범위를
+      // 클릭으로 인식해서(모양은 그대로, 인식 범위만 확대) 겹친 받이도 선택하기 쉽게 합니다.
+      const marker = L.circleMarker(ll, { radius:7, weight:2, color:'#fff', renderer: touchRenderer }).addTo(markerLayer);
       marker.on('click', ()=>{ selectBasin(id); });
       marker.on('dblclick', (e)=>{ L.DomEvent.stopPropagation(e); });
       entry = { marker, sig:null };
@@ -1883,12 +1928,8 @@ function renderMap(){
       if(cur.lat!==ll[0] || cur.lng!==ll[1]) entry.marker.setLatLng(ll);
     }
     if(entry.sig !== sig){
-      entry.marker.setStyle({
-        fillColor: info.color, fillOpacity: dim ? 0.15 : info.opacity, opacity: dim ? 0.25 : 1,
-        color: pending ? '#E53935' : '#fff',
-        dashArray: pending ? '3,2' : null,
-        weight: pending ? 3 : 2
-      });
+      entry.marker.setStyle(style);
+      if(isSelected) entry.marker.bringToFront();
       entry.sig = sig;
     }
     markerRefs.push({ marker: entry.marker, id });
@@ -1970,7 +2011,8 @@ function renderTable(){
     const condCell = isNormal ? (formatConditions(b)||'-') : (b.crossingNote ? b.crossingNote.slice(0,20) : '-');
     const pipeCell = isNormal ? (pipeInfoText(b)||'-') : '-';
     const surveyCell = b.needsSurvey ? `<span style="color:#E53935;font-weight:700;">📐 측량대기</span>` : '정식측량';
-    return `<tr data-id="${id}"><td style="font-family:var(--mono);font-weight:700;">${id}</td><td>${fmtCoord(b.x)}</td><td>${fmtCoord(b.y)}</td><td>${fmtCoord(b.z)}</td><td>${b.basinType||'일반받이'}</td><td>${b.status}</td><td>${condCell}</td><td>${pipeCell}</td><td>${surveyCell}</td><td>${b.inspector||'-'}</td><td>${b.date||'-'}</td></tr>`;
+    const rowSelStyle = id===selectedId ? ' style="background:rgba(13,148,136,0.18);"' : '';
+    return `<tr data-id="${id}"${rowSelStyle}><td style="font-family:var(--mono);font-weight:700;">${id}</td><td>${fmtCoord(b.x)}</td><td>${fmtCoord(b.y)}</td><td>${fmtCoord(b.z)}</td><td>${b.basinType||'일반받이'}</td><td>${b.status}</td><td>${condCell}</td><td>${pipeCell}</td><td>${surveyCell}</td><td>${b.inspector||'-'}</td><td>${b.date||'-'}</td></tr>`;
   }).join('')}</tbody></table>`;
   host.querySelectorAll('tr[data-id]').forEach(tr=>{
     tr.addEventListener('click', ()=>selectBasin(tr.dataset.id));
