@@ -394,7 +394,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.4 · 2026-12-22';
+const APP_VERSION = 'v2.5 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1053,7 +1053,7 @@ function renderCadLayer(){
       // 그 선 하나에만 적용되도록) 성능 최적화용 멀티라인 병합을 하지 않고 선분별로 개별 객체를 만듭니다.
       // (이 레이어는 보통 전체 배관망보다 훨씬 적은 수의 선이라 개별 생성해도 느려지지 않습니다.)
       latlngSets.forEach(latlngs=>{
-        const pl = L.polyline(latlngs, { color: st.color || '#FB8C00', weight:4, opacity:0.9, interactive:true, renderer: touchRenderer });
+        const pl = L.polyline(latlngs, { color: st.color || '#FB8C00', weight:4, opacity:0.9, interactive:true });
         pl.on('click', (e)=>{ L.DomEvent.stopPropagation(e); handleCrossingLineClick(e.latlng); });
         pl.on('dblclick', (e)=>{ L.DomEvent.stopPropagation(e); });
         pl.on('mouseover', ()=>pl.setStyle({weight:7}));
@@ -1836,15 +1836,17 @@ async function showAddressPopup(latlng){
 function initLeaflet(){
   if(leafletMap) return;
   const host = document.getElementById('mapHost');
-  leafletMap = L.map(host, { zoomControl:false, scrollWheelZoom:true, doubleClickZoom:false, maxZoom:23, attributionControl:false, preferCanvas:true }).setView([37.5665,126.9780], 12);
+  // 겹쳐 있거나 짧은 요소(받이 마커·횡단하수거 CAD 선)를 손가락으로도 쉽게 선택할 수 있도록,
+  // 지도 전체의 "기본 캔버스 렌더러"에 클릭 인식 여유 범위(tolerance)를 넓게 줍니다. 화면에 보이는
+  // 모양 크기는 그대로고, 터치 인식 범위만 넓어집니다. (주의: 별도의 캔버스 렌더러를 추가로 만들면
+  // 캔버스 2장이 겹치면서 서로의 클릭을 가로채 선택 자체가 안 되는 문제가 있어 map 전체의 기본
+  // 렌더러 "하나"로만 지정합니다.)
+  touchRenderer = L.canvas({ padding: 0.5, tolerance: 16 });
+  leafletMap = L.map(host, { zoomControl:false, scrollWheelZoom:true, doubleClickZoom:false, maxZoom:23, attributionControl:false, preferCanvas:true, renderer: touchRenderer }).setView([37.5665,126.9780], 12);
   L.control.zoom({position:'topright'}).addTo(leafletMap);
   leafletMap.addControl(new LocateControl({position:'topright'}));
   leafletMap.addControl(new AddBasinControl({position:'topright'}));
   L.control.attribution({prefix:false, position:'bottomright'}).addTo(leafletMap);
-
-  // 겹쳐 있거나 짧은 요소(받이 마커·횡단하수거 CAD 선)를 손가락으로도 쉽게 선택할 수 있도록,
-  // 실제 그려지는 모양보다 클릭 인식 범위를 더 넓게 잡는 캔버스 렌더러입니다(화면에 보이는 크기는 그대로).
-  touchRenderer = L.canvas({ padding: 0.5, tolerance: 16 });
 
   leafletMap.on('click', (e)=>{ if(moveModeId || addModeId) handleMapPlacementClick(e.latlng); });
   leafletMap.on('dblclick', (e)=>{ if(moveModeId || addModeId) return; showAddressPopup(e.latlng); });
@@ -1916,9 +1918,9 @@ function renderMap(){
     const { sig, style, isSelected } = markerStyleFor(id, b, activeSet);
     let entry = markerIndex[id];
     if(!entry){
-      // renderer: touchRenderer — 핸드폰/태블릿에서 손가락으로 눌렀을 때 실제 원보다 넓은 범위를
-      // 클릭으로 인식해서(모양은 그대로, 인식 범위만 확대) 겹친 받이도 선택하기 쉽게 합니다.
-      const marker = L.circleMarker(ll, { radius:7, weight:2, color:'#fff', renderer: touchRenderer }).addTo(markerLayer);
+      // 터치 인식 범위 확대는 지도 전체의 기본 렌더러(touchRenderer, initLeaflet 참고)에 적용되어 있어
+      // 여기서 따로 renderer를 지정할 필요가 없습니다.
+      const marker = L.circleMarker(ll, { radius:7, weight:2, color:'#fff' }).addTo(markerLayer);
       marker.on('click', ()=>{ selectBasin(id); });
       marker.on('dblclick', (e)=>{ L.DomEvent.stopPropagation(e); });
       entry = { marker, sig:null };
