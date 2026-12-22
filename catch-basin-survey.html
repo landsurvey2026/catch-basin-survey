@@ -261,10 +261,14 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
             <div class="t2">.dxf (AutoCAD) 지원 · X,Y는 받이 좌표와 같은 좌표계로 가정</div>
           </label>
           <div class="field" style="margin-top:8px;">
-            <label>횡단하수거 레이어 이름 (클릭 시 받이 등록)</label>
-            <input type="text" id="crossingLayerNameInput" value="횡단하수거" style="width:100%;background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:6px 8px;border-radius:5px;font-size:11.5px;font-family:var(--mono);">
+            <label>횡단하수거 레이어 (클릭 시 받이 등록)</label>
+            <select id="crossingLayerNameSelect" style="width:100%;background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:6px 8px;border-radius:5px;font-size:11.5px;">
+              <option value="">DXF를 먼저 업로드하세요</option>
+            </select>
+            <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px;">실제로 읽힌 레이어 목록에서 직접 고르기 때문에 이름이 달라도 정확히 선택됩니다.</div>
           </div>
           <div class="mode-hint" id="dxfStatusHint">아직 업로드된 DXF가 없습니다.</div>
+          <div id="dxfLayerList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:220px;overflow-y:auto;"></div>
           <button id="dxfClearBtn" style="width:100%;margin-top:8px;background:rgba(211,47,47,0.08);border:1px solid var(--st-bad);color:var(--st-bad);border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">🗑 CAD 선형 삭제</button>
         </div>
         <div class="side-section" style="border-top:1px solid var(--border);">
@@ -388,7 +392,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.0 · 2026-12-22';
+const APP_VERSION = 'v2.1 · 2026-12-22';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -513,9 +517,11 @@ function ensureStateDefaults(){
   if(!state.order) state.order = [];
   if(!state.basins) state.basins = {};
   if(!state.inspectors) state.inspectors = [];
-  if(!state.cad) state.cad = { layers:{}, crossingLayerName:'횡단하수거' };
+  if(!state.cad) state.cad = { layers:{}, crossingLayerName:'', layerStyle:{} };
   if(!state.cad.layers) state.cad.layers = {};
-  if(!state.cad.crossingLayerName) state.cad.crossingLayerName = '횡단하수거';
+  if(state.cad.crossingLayerName === undefined) state.cad.crossingLayerName = '';
+  if(!state.cad.layerStyle) state.cad.layerStyle = {};
+  ensureCadLayerStyles();
   Object.keys(state.basins).forEach(id=> ensureBasinShape(state.basins[id]));
 }
 function getConditions(b){ return Array.isArray(b.conditions) ? b.conditions : []; }
@@ -759,11 +765,25 @@ document.getElementById('fileInput').addEventListener('change', async (e)=>{
 });
 
 /* ---------- DXF 업로드 / CAD 관로선형 배경 ---------- */
-// 간단 ASCII DXF 파서: LINE, LWPOLYLINE, POLYLINE(+VERTEX) 엔티티만 지원 (ARC/SPLINE/곡선 bulge는 미지원)
+// 간단 ASCII DXF 파서: LINE, LWPOLYLINE, POLYLINE(+VERTEX), ARC(원호 → 근사 폴리선) 엔티티 지원
+// (SPLINE/곡선 bulge가 있는 LWPOLYLINE은 꼭짓점만 직선으로 연결되어 근사됩니다)
 // 레이어(그룹코드 8)별로 좌표쌍 배열을 모아 반환합니다. 좌표는 DXF 원본 단위 그대로(변환 없음) 반환하며,
 // 화면에 그릴 때 받이 X,Y와 같은 좌표계(EPSG:5186, 중부원점)라고 가정하고 toLatLng()으로 변환합니다.
 function decodeDxfUnicodeEscapes(str){
   return str.replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, hex)=>String.fromCharCode(parseInt(hex,16)));
+}
+function arcToPoints(cx, cy, r, a1, a2){
+  // a1,a2: 도(degree) 단위 시작/끝 각도. 호 하나를 16~32개 선분으로 근사.
+  let start = a1, end = a2;
+  if(end <= start) end += 360;
+  const span = end - start;
+  const steps = Math.max(8, Math.min(48, Math.ceil(span / 7.5)));
+  const pts = [];
+  for(let k=0;k<=steps;k++){
+    const a = (start + span*(k/steps)) * Math.PI/180;
+    pts.push([cx + r*Math.cos(a), cy + r*Math.sin(a)]);
+  }
+  return pts;
 }
 function parseDXF(text){
   const lines = text.split(/\r\n|\r|\n/);
@@ -835,6 +855,22 @@ function parseDXF(text){
       pushLine(layer, pts);
       continue;
     }
+    if(code === 0 && val === 'ARC'){
+      let layer='0', cx,cy,r,a1,a2;
+      i++;
+      while(i < pairs.length && pairs[i][0] !== 0){
+        const [c,v] = pairs[i];
+        if(c===8) layer=v;
+        else if(c===10) cx=parseFloat(v);
+        else if(c===20) cy=parseFloat(v);
+        else if(c===40) r=parseFloat(v);
+        else if(c===50) a1=parseFloat(v);
+        else if(c===51) a2=parseFloat(v);
+        i++;
+      }
+      if(isFinite(cx)&&isFinite(cy)&&isFinite(r)&&isFinite(a1)&&isFinite(a2)) pushLine(layer, arcToPoints(cx,cy,r,a1,a2));
+      continue;
+    }
     i++;
   }
   return layers;
@@ -851,6 +887,19 @@ function decodeDxfBuffer(buf){
 function dxfEntityCount(layers){
   return Object.values(layers).reduce((sum, arr)=>sum+arr.length, 0);
 }
+const CAD_DEFAULT_PALETTE = ['#4A90D9','#43A047','#8E24AA','#00ACC1','#C0CA33','#6D4C41','#5C6BC0','#D81B60'];
+function ensureCadLayerStyles(){
+  if(!state.cad.layerStyle) state.cad.layerStyle = {};
+  const names = Object.keys(state.cad.layers||{});
+  names.forEach((name, idx)=>{
+    if(!state.cad.layerStyle[name]){
+      const isCrossing = name === state.cad.crossingLayerName;
+      state.cad.layerStyle[name] = { color: isCrossing ? '#FB8C00' : CAD_DEFAULT_PALETTE[idx % CAD_DEFAULT_PALETTE.length], visible: true };
+    }
+  });
+  // 더 이상 존재하지 않는 레이어의 스타일은 정리
+  Object.keys(state.cad.layerStyle).forEach(name=>{ if(!names.includes(name)) delete state.cad.layerStyle[name]; });
+}
 function updateDxfStatusHint(){
   const hint = document.getElementById('dxfStatusHint');
   if(!hint) return;
@@ -858,15 +907,61 @@ function updateDxfStatusHint(){
   const names = Object.keys(layers);
   if(!names.length){ hint.textContent = '아직 업로드된 DXF가 없습니다.'; return; }
   const total = dxfEntityCount(layers);
-  const crossingName = state.cad.crossingLayerName || '횡단하수거';
-  const crossingCount = layers[crossingName] ? layers[crossingName].length : 0;
-  hint.textContent = `레이어 ${names.length}개 · 선분 ${total}개 (횡단하수거 "${crossingName}": ${crossingCount}개 클릭 가능)`;
+  const crossingName = state.cad.crossingLayerName || '';
+  const crossingCount = crossingName && layers[crossingName] ? layers[crossingName].length : 0;
+  hint.textContent = crossingName
+    ? `레이어 ${names.length}개 · 선분 ${total}개 (횡단하수거 "${crossingName}": ${crossingCount}개 클릭 가능)`
+    : `레이어 ${names.length}개 · 선분 ${total}개 (횡단하수거 레이어를 선택해주세요)`;
 }
-document.getElementById('crossingLayerNameInput').addEventListener('change', (e)=>{
-  const v = e.target.value.trim() || '횡단하수거';
-  state.cad.crossingLayerName = v;
+function renderCrossingSelect(){
+  const sel = document.getElementById('crossingLayerNameSelect');
+  if(!sel) return;
+  const names = Object.keys(state.cad.layers||{});
+  if(!names.length){ sel.innerHTML = '<option value="">DXF를 먼저 업로드하세요</option>'; sel.disabled = true; return; }
+  sel.disabled = false;
+  const cur = state.cad.crossingLayerName || '';
+  sel.innerHTML = '<option value="">(클릭 등록 기능 끄기)</option>' + names.map(n=>`<option value="${escapeHtml(n)}" ${n===cur?'selected':''}>${escapeHtml(n)} (${state.cad.layers[n].length}개)</option>`).join('');
+}
+function renderDxfLayerList(){
+  const wrap = document.getElementById('dxfLayerList');
+  if(!wrap) return;
+  const names = Object.keys(state.cad.layers||{});
+  if(!names.length){ wrap.innerHTML = ''; return; }
+  wrap.innerHTML = names.map(name=>{
+    const st = state.cad.layerStyle[name] || {color:'#4A90D9', visible:true};
+    const isCrossing = name === state.cad.crossingLayerName;
+    return `<div style="display:flex;align-items:center;gap:8px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:6px 8px;">
+      <input type="checkbox" class="cad-layer-visible" data-layer="${escapeHtml(name)}" ${st.visible?'checked':''} title="표시/숨김">
+      <input type="color" class="cad-layer-color" data-layer="${escapeHtml(name)}" value="${st.color}" style="width:26px;height:22px;border:none;background:none;padding:0;cursor:pointer;" title="선 색상">
+      <span style="flex:1;font-size:11px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}${isCrossing?' <b style="color:#FB8C00;">(클릭등록)</b>':''}</span>
+      <span style="font-size:10px;color:var(--text-dim);">${state.cad.layers[name].length}개</span>
+    </div>`;
+  }).join('');
+  wrap.querySelectorAll('.cad-layer-visible').forEach(cb=>{
+    cb.addEventListener('change', ()=>{
+      const name = cb.dataset.layer;
+      state.cad.layerStyle[name].visible = cb.checked;
+      saveState(); markCadDirty(); renderCadLayer();
+    });
+  });
+  wrap.querySelectorAll('.cad-layer-color').forEach(inp=>{
+    inp.addEventListener('input', ()=>{
+      const name = inp.dataset.layer;
+      state.cad.layerStyle[name].color = inp.value;
+      markCadDirty(); renderCadLayer();
+    });
+    inp.addEventListener('change', ()=>{ saveState(); });
+  });
+}
+document.getElementById('crossingLayerNameSelect').addEventListener('change', (e)=>{
+  state.cad.crossingLayerName = e.target.value || '';
+  ensureCadLayerStyles();
+  // 새로 지정된 클릭등록 레이어는 주황색으로 기본 지정
+  if(state.cad.crossingLayerName) state.cad.layerStyle[state.cad.crossingLayerName].color = '#FB8C00';
   saveState();
-  renderCadLayer(true);
+  markCadDirty();
+  renderCadLayer();
+  renderDxfLayerList();
   updateDxfStatusHint();
 });
 document.getElementById('dxfInput').addEventListener('change', async (e)=>{
@@ -877,10 +972,17 @@ document.getElementById('dxfInput').addEventListener('change', async (e)=>{
     const text = decodeDxfBuffer(buf);
     const layers = parseDXF(text);
     const names = Object.keys(layers);
-    if(!names.length){ showToast('DXF에서 선(LINE/POLYLINE) 데이터를 찾지 못했습니다'); e.target.value=''; return; }
+    if(!names.length){ showToast('DXF에서 선(LINE/POLYLINE/ARC) 데이터를 찾지 못했습니다'); e.target.value=''; return; }
     state.cad.layers = layers;
+    state.cad.layerStyle = {};
+    // 기존에 쓰던 이름(예: 횡단하수거)이 새 파일에도 있으면 그대로 유지, 없으면 비워둠
+    state.cad.crossingLayerName = names.includes(state.cad.crossingLayerName) ? state.cad.crossingLayerName : (names.includes('횡단하수거') ? '횡단하수거' : '');
+    ensureCadLayerStyles();
     await saveState();
-    renderCadLayer(true);
+    markCadDirty();
+    renderCadLayer();
+    renderCrossingSelect();
+    renderDxfLayerList();
     updateDxfStatusHint();
     showToast(`DXF 업로드 완료 · 레이어 ${names.length}개 · 선분 ${dxfEntityCount(layers)}개`);
   }catch(err){
@@ -892,8 +994,13 @@ document.getElementById('dxfClearBtn').addEventListener('click', async ()=>{
   if(!Object.keys(state.cad.layers||{}).length){ showToast('삭제할 CAD 선형이 없습니다'); return; }
   if(!confirm('업로드된 CAD 관로선형을 모두 삭제할까요?')) return;
   state.cad.layers = {};
+  state.cad.layerStyle = {};
+  state.cad.crossingLayerName = '';
   await saveState();
-  renderCadLayer(true);
+  markCadDirty();
+  renderCadLayer();
+  renderCrossingSelect();
+  renderDxfLayerList();
   updateDxfStatusHint();
   showToast('CAD 선형이 삭제되었습니다');
 });
@@ -902,14 +1009,9 @@ let showCad = true;
 try{ showCad = localStorage.getItem('seoul-catch-basin-cad-visible') !== '0'; }catch(e){}
 document.getElementById('cadToggleBtn').classList.toggle('active', showCad);
 let cadLayerGroup = null;
-let cadRenderHash = null;
+let cadDirty = true; // 처음 한 번은 반드시 그려야 하므로 true로 시작
 let pendingCrossingCoords = null; // 횡단하수거 레이어 라인을 클릭해 받이번호 입력을 기다리는 중인 좌표
-function dxfLayerHash(layers){
-  const names = Object.keys(layers).sort();
-  let n = 0;
-  names.forEach(k=> layers[k].forEach(pl=> n += pl.length));
-  return names.join(',') + '|' + n;
-}
+function markCadDirty(){ cadDirty = true; }
 function handleCrossingLineClick(latlng){
   const coords = fromLatLng(latlng.lat, latlng.lng);
   if(!coords){ showToast('좌표 변환 실패'); return; }
@@ -924,34 +1026,39 @@ function handleCrossingLineClick(latlng){
   document.getElementById('addBackdrop').classList.add('open');
   setTimeout(()=>document.getElementById('newBasinId').focus(), 80);
 }
-function renderCadLayer(force){
+// 성능: 레이어마다 수백~수천 개의 개별 폴리선을 만드는 대신, 레이어 하나당 L.polyline 객체 1개에
+// 모든 선분을 "멀티라인"(좌표쌍의 배열의 배열)으로 묶어서 넣습니다. 지도 객체 수가 훨씬 적어져서
+// 업로드 직후 렌더링과 지도 확대/축소·이동이 크게 빨라집니다. 클릭 이벤트의 e.latlng은 멀티라인에서도
+// 실제 클릭된 지점 좌표를 정확히 주기 때문에 횡단하수거 등록 기능에도 문제없습니다.
+function renderCadLayer(){
   if(!leafletMap) return;
+  if(!cadDirty && cadLayerGroup) return;
+  cadDirty = false;
+  try{ lastCadSig = cadSignature(); }catch(e){ /* 초기화 전이면 무시 */ }
   const layers = (state.cad && state.cad.layers) || {};
-  const hash = dxfLayerHash(layers);
-  if(!force && hash === cadRenderHash && cadLayerGroup) return;
-  cadRenderHash = hash;
+  const styles = state.cad.layerStyle || {};
   if(cadLayerGroup){ leafletMap.removeLayer(cadLayerGroup); cadLayerGroup = null; }
   const group = L.layerGroup();
-  const crossingName = state.cad.crossingLayerName || '횡단하수거';
+  const crossingName = state.cad.crossingLayerName || '';
   Object.keys(layers).forEach(layerName=>{
-    const isCrossing = layerName === crossingName;
-    layers[layerName].forEach(pts=>{
-      const latlngs = pts.map(([x,y])=>toLatLng(x,y)).filter(Boolean);
-      if(latlngs.length < 2) return;
-      const pl = L.polyline(latlngs, {
-        color: isCrossing ? '#FB8C00' : '#4A90D9',
-        weight: isCrossing ? 4 : 2,
-        opacity: isCrossing ? 0.9 : 0.55,
-        dashArray: isCrossing ? null : '4,4',
-        interactive: isCrossing
-      });
-      if(isCrossing){
-        pl.on('click', (e)=>{ L.DomEvent.stopPropagation(e); handleCrossingLineClick(e.latlng); });
-        pl.on('mouseover', ()=>pl.setStyle({weight:6}));
-        pl.on('mouseout', ()=>pl.setStyle({weight:4}));
-      }
-      group.addLayer(pl);
+    const st = styles[layerName] || { color:'#4A90D9', visible:true };
+    if(st.visible === false) return;
+    const isCrossing = !!crossingName && layerName === crossingName;
+    const latlngSets = layers[layerName].map(pts=> pts.map(([x,y])=>toLatLng(x,y)).filter(Boolean)).filter(a=>a.length>=2);
+    if(!latlngSets.length) return;
+    const pl = L.polyline(latlngSets, {
+      color: st.color || (isCrossing ? '#FB8C00' : '#4A90D9'),
+      weight: isCrossing ? 4 : 2,
+      opacity: isCrossing ? 0.9 : 0.6,
+      dashArray: isCrossing ? null : '4,4',
+      interactive: isCrossing
     });
+    if(isCrossing){
+      pl.on('click', (e)=>{ L.DomEvent.stopPropagation(e); handleCrossingLineClick(e.latlng); });
+      pl.on('mouseover', ()=>pl.setStyle({weight:6}));
+      pl.on('mouseout', ()=>pl.setStyle({weight:4}));
+    }
+    group.addLayer(pl);
   });
   if(showCad) group.addTo(leafletMap);
   cadLayerGroup = group;
@@ -1892,10 +1999,21 @@ function renderAll(){
 }
 
 /* ---------- 초기화 ---------- */
+// CAD 레이어 변경 여부를 저렴하게(레이어 수+선분 수 기준) 확인하기 위한 서명 — 대용량 DXF에서도
+// 꼭짓점 전체를 훑지 않아 빠릅니다.
+function cadSignature(){
+  const layers = (state.cad && state.cad.layers) || {};
+  const names = Object.keys(layers);
+  let segs = 0; names.forEach(n=> segs += layers[n].length);
+  return names.length+':'+segs+':'+(state.cad.crossingLayerName||'')+':'+JSON.stringify(state.cad.layerStyle||{});
+}
+let lastCadSig = null;
 (async function init(){
   await loadState();
   document.getElementById('verBadge').textContent = APP_VERSION;
-  document.getElementById('crossingLayerNameInput').value = state.cad.crossingLayerName || '횡단하수거';
+  lastCadSig = cadSignature();
+  renderCrossingSelect();
+  renderDxfLayerList();
   updateDxfStatusHint();
   renderAll();
   setInterval(async ()=>{
@@ -1910,8 +2028,15 @@ function renderAll(){
         const remote = await res.json();
         if(remote){
           state = remote; ensureStateDefaults(); renderAll();
-          document.getElementById('crossingLayerNameInput').value = state.cad.crossingLayerName || '횡단하수거';
-          updateDxfStatusHint();
+          const sig = cadSignature();
+          if(sig !== lastCadSig){
+            lastCadSig = sig;
+            markCadDirty();
+            renderCadLayer();
+            renderCrossingSelect();
+            renderDxfLayerList();
+            updateDxfStatusHint();
+          }
         }
       }catch(e){ firebaseHealthy = false; updateSyncBadge(); }
     }
