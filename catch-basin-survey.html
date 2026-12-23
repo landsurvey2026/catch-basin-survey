@@ -9,7 +9,7 @@
   --bg:#0B1716; --panel:#13221F; --panel-2:#1A2D2A; --border:#2A413C;
   --text:#EAF5F2; --text-dim:#8FA9A3; --accent:#0D9488;
   --mono:'SF Mono','Consolas',monospace;
-  --st-none:#5B6B7C; --st-progress:#4A90D9; --st-done:#00C853; --st-bad:#D32F2F;
+  --st-none:#263238; --st-done:#00C853; --st-bad:#D32F2F;
 }
 *{box-sizing:border-box;}
 html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Malgun Gothic",sans-serif;overflow:hidden;}
@@ -44,7 +44,6 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .dash-card .n{font-size:20px;font-weight:800;color:#fff;font-family:var(--mono);}
 .dash-card .l{font-size:10px;color:rgba(255,255,255,0.7);margin-top:2px;}
 .dash-card.none .n{color:#CFE0F5;}
-.dash-card.prog .n{color:#7FC7FF;}
 .dash-card.done .n{color:#7CFFB2;}
 
 .stats-panel{max-height:160px;opacity:1;overflow:hidden;transition:max-height .28s ease, opacity .22s ease, margin-top .28s ease;}
@@ -152,7 +151,6 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .status-seg{display:flex;gap:6px;margin-bottom:12px;}
 .status-seg button{flex:1;background:var(--panel-2);border:1px solid var(--border);color:var(--text-dim);border-radius:6px;padding:7px 4px;font-size:11px;font-weight:700;cursor:pointer;}
 .status-seg button.sel-none.active{background:var(--st-none);color:#fff;border-color:var(--st-none);}
-.status-seg button.sel-prog.active{background:var(--st-progress);color:#fff;border-color:var(--st-progress);}
 .status-seg button.sel-done.active{background:var(--st-done);color:#fff;border-color:var(--st-done);}
 .status-seg button.team-seg.active{background:var(--accent);color:#fff;border-color:var(--accent);}
 .cond-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px;}
@@ -180,6 +178,18 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .add-modal.open{display:flex;}
 #addModal .menu-modal-header{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none;}
 .add-modal.dragging{box-shadow:0 30px 80px rgba(10,15,25,0.55);}
+
+.danger-backdrop{display:none;position:fixed;inset:0;background:rgba(10,5,5,0.55);z-index:940;}
+.danger-backdrop.open{display:block;}
+.danger-modal{display:none;flex-direction:column;align-items:center;text-align:center;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:300px;background:var(--panel);border:2px solid var(--st-bad);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,0.5);z-index:941;padding:22px 18px 18px;}
+.danger-modal.open{display:flex;}
+.danger-modal-icon{font-size:32px;line-height:1;margin-bottom:8px;}
+.danger-modal-title{font-size:15px;font-weight:800;color:var(--st-bad);margin-bottom:10px;}
+.danger-modal-msg{font-size:12.5px;color:var(--text);line-height:1.6;margin-bottom:18px;white-space:pre-line;}
+.danger-modal-btns{display:flex;gap:8px;width:100%;}
+.danger-modal-btns button{flex:1;border-radius:7px;padding:11px;font-size:12.5px;font-weight:800;cursor:pointer;}
+#dangerCancelBtn{background:var(--panel-2);border:1px solid var(--border);color:var(--text);}
+#dangerConfirmBtn{background:var(--st-bad);border:1px solid var(--st-bad);color:#fff;}
 
 .toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,20px);background:#1A1D20;color:#fff;padding:12px 18px;border-radius:10px;font-size:12.5px;box-shadow:0 10px 30px rgba(0,0,0,0.4);z-index:999;opacity:0;pointer-events:none;transition:all .25s;display:flex;align-items:center;}
 .toast.show{opacity:1;transform:translate(-50%,0);}
@@ -223,7 +233,6 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
       <div class="dash" id="dashCards">
         <div class="dash-card" data-status=""><div class="n" id="totalCount">0</div><div class="l">전체</div></div>
         <div class="dash-card none" data-status="미착수"><div class="n" id="noneCount">0</div><div class="l">미착수</div></div>
-        <div class="dash-card prog" data-status="진행중"><div class="n" id="progCount">0</div><div class="l">진행중</div></div>
         <div class="dash-card done" data-status="완료"><div class="n" id="doneCount">0</div><div class="l">완료</div></div>
       </div>
     </div>
@@ -356,7 +365,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
       <div id="tableHost" style="display:none;"></div>
       <div class="legend">
         <span><i class="dot" style="background:var(--st-done)"></i>완료</span>
-        <span><i class="dot" style="background:#4A90D9;opacity:.75"></i>진행중·미착수</span>
+        <span><i class="dot" style="background:var(--st-none)"></i>미착수</span>
         <span class="legend-sep"></span>
         <span><i class="dot" style="background:#E53935"></i>뚜껑파손</span>
         <span><i class="dot" style="background:#FB8C00"></i>퇴적물·막힘</span>
@@ -394,6 +403,17 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
   </div>
 </div>
 
+<div class="danger-backdrop" id="dangerBackdrop"></div>
+<div class="danger-modal" id="dangerModal">
+  <div class="danger-modal-icon">⚠️</div>
+  <div class="danger-modal-title" id="dangerModalTitle">도형삭제</div>
+  <div class="danger-modal-msg" id="dangerModalMsg"></div>
+  <div class="danger-modal-btns">
+    <button id="dangerCancelBtn">취소</button>
+    <button id="dangerConfirmBtn">영구 삭제</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -402,7 +422,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.12 · 2026-12-23';
+const APP_VERSION = 'v2.13 · 2026-12-23';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -455,7 +475,7 @@ function escapeHtml(s){
   return String(s==null?'':s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 }
 
-const STATUS_HEX = {'미착수':'#5B6B7C','진행중':'#4A90D9','완료':'#00C853'};
+const STATUS_HEX = {'미착수':'#263238','완료':'#00C853'};
 const CONDITION_ORDER = ['뚜껑파손','퇴적물막힘','악취','직하','기타'];
 const CONDITION_LABELS = {'뚜껑파손':'뚜껑(그레이팅) 파손','퇴적물막힘':'퇴적물·막힘','악취':'악취','직하':'직하','기타':'기타'};
 const CONDITION_COLORS = {'뚜껑파손':'#E53935','퇴적물막힘':'#FB8C00','악취':'#8E24AA','직하':'#3949AB','기타':'#FBC02D'};
@@ -504,6 +524,9 @@ function photoLabel(b){
   return [team, file].filter(Boolean).join(' ');
 }
 function ensureBasinShape(b){
+  // 구버전 호환: '진행중' 상태는 더 이상 쓰지 않으므로(완료/미착수 2단계로 단순화), 기존에 저장된
+  // '진행중' 데이터는 자동으로 '미착수'로 이전합니다. 상태값이 아예 없는 경우도 미착수로 보정합니다.
+  if(b.status !== '완료' && b.status !== '미착수') b.status = '미착수';
   if(!b.basinType || !BASIN_TYPES.includes(b.basinType)) b.basinType = '일반받이';
   if(!Array.isArray(b.conditions)) b.conditions = [];
   if(b.conditionNote===undefined) b.conditionNote = '';
@@ -575,7 +598,7 @@ function basinColorInfo(b){
   const conds = getConditions(b);
   for(const c of COLOR_PRIORITY){ if(conds.includes(c)) return { color: CONDITION_COLORS[c], opacity:1 }; }
   if(b.status==='완료') return { color: STATUS_HEX['완료'], opacity:1 };
-  return { color:'#4A90D9', opacity:0.75 };
+  return { color: STATUS_HEX['미착수'], opacity:1 };
 }
 
 let firebaseHealthy = null;
@@ -1379,11 +1402,9 @@ function renderDashboard(){
   const all = state.order.map(id=>state.basins[id]).filter(Boolean);
   const total = all.length;
   const none = all.filter(b=>b.status==='미착수').length;
-  const prog = all.filter(b=>b.status==='진행중').length;
   const done = all.filter(b=>b.status==='완료').length;
   document.getElementById('totalCount').textContent = total;
   document.getElementById('noneCount').textContent = none;
-  document.getElementById('progCount').textContent = prog;
   document.getElementById('doneCount').textContent = done;
   document.getElementById('totalCount2').textContent = total;
   document.getElementById('doneCount2').textContent = done;
@@ -1517,14 +1538,54 @@ function focusOnMap(id){
   const ll = toLatLng(b.x, b.y);
   if(ll && leafletMap){ switchToMapView(); leafletMap.setView(ll, 19, {animate:true}); }
 }
+/* ---------- 강조 경고창(도형삭제 전용) ---------- */
+let _dangerResolve = null;
+function showDangerConfirm(title, message){
+  return new Promise(resolve=>{
+    _dangerResolve = resolve;
+    document.getElementById('dangerModalTitle').textContent = title;
+    document.getElementById('dangerModalMsg').textContent = message;
+    document.getElementById('dangerModal').classList.add('open');
+    document.getElementById('dangerBackdrop').classList.add('open');
+  });
+}
+function closeDangerModal(result){
+  document.getElementById('dangerModal').classList.remove('open');
+  document.getElementById('dangerBackdrop').classList.remove('open');
+  if(_dangerResolve){ const r = _dangerResolve; _dangerResolve = null; r(result); }
+}
+document.getElementById('dangerCancelBtn').addEventListener('click', ()=>closeDangerModal(false));
+document.getElementById('dangerBackdrop').addEventListener('click', ()=>closeDangerModal(false));
+document.getElementById('dangerConfirmBtn').addEventListener('click', ()=>closeDangerModal(true));
+
+/* 도형삭제: 받이의 위치(도형)와 입력된 모든 조사 데이터를 지도에서 완전히 영구 삭제합니다. 되돌릴 수 없습니다. */
 async function deleteBasin(id){
-  if(!confirm(`'${id}' 빗물받이를 삭제할까요? 되돌릴 수 없습니다.`)) return;
+  const b = state.basins[id];
+  if(!b) return;
+  const typeNote = (b.basinType && b.basinType!=='일반받이') ? ` (${b.basinType})` : '';
+  const ok = await showDangerConfirm('도형삭제 — 되돌릴 수 없습니다',
+    `'${id}'${typeNote} 빗물받이의\n지도 위 위치(도형)와 입력된 모든 조사 데이터가\n함께 영구적으로 삭제됩니다.\n\n지도에서 이 점이 완전히 사라지며, 복구할 수 없습니다.`);
+  if(!ok) return;
   delete state.basins[id];
   state.order = state.order.filter(x=>x!==id);
   if(selectedId===id){ selectedId = null; closeDetailModal(); }
   await saveState();
   renderAll();
   showToast(`'${id}' 빗물받이가 삭제되었습니다`);
+}
+/* 속성삭제: 입력된 조사 내용(상태·조건·조사자·사진 등)만 초기화하고, 위치(도형)는 지도에 그대로 남겨둡니다. */
+function resetBasinAttributes(id){
+  const b = state.basins[id];
+  if(!b) return;
+  if(!confirm(`'${id}' 빗물받이에 입력된 조사 내용(상태·조사자·사진·조건 등)을 모두 지우고\n'미착수' 상태로 초기화할까요?\n\n※ 지도 위 위치(도형)는 삭제되지 않고 그대로 유지됩니다.`)) return;
+  const fresh = blankRecord(id, b.x, b.y, b.z, b.needsSurvey);
+  fresh.basinType = b.basinType;
+  state.basins[id] = fresh;
+  saveState().then(()=>{
+    renderAll();
+    if(selectedId===id) selectBasin(id);
+    showToast(`'${id}' 속성이 초기화되었습니다 (미착수)`);
+  });
 }
 function sizeFieldHtml(prefix, presets, cur, label){
   const opts = Object.keys(presets).map(k=>`<option value="${k}" ${cur.sizeOption===k?'selected':''}>${k} (${presets[k]})</option>`).join('');
@@ -1575,7 +1636,6 @@ function renderDetail(){
     <div class="field"><label>진행상태</label>
       <div class="status-seg">
         <button class="sel-none ${b.status==='미착수'?'active':''}" data-s="미착수">미착수</button>
-        <button class="sel-prog ${b.status==='진행중'?'active':''}" data-s="진행중">진행중</button>
         <button class="sel-done ${b.status==='완료'?'active':''}" data-s="완료">완료</button>
       </div>
     </div>
@@ -1665,11 +1725,15 @@ function renderDetail(){
     <div style="display:flex;gap:8px;margin-top:16px;">
       <button id="detailBottomClose" style="flex:1;background:var(--panel-2);border:1px solid var(--border);color:var(--text-dim);border-radius:7px;padding:10px;font-size:12.5px;font-weight:700;cursor:pointer;">닫기</button>
       <button id="detailMoveBtn" style="flex:1;background:rgba(13,148,136,0.1);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:10px;font-size:12.5px;font-weight:700;cursor:pointer;">위치 이동</button>
-      <button id="detailDeleteBtn" style="flex:1;background:rgba(211,47,47,0.1);border:1px solid var(--st-bad);color:var(--st-bad);border-radius:7px;padding:10px;font-size:12.5px;font-weight:700;cursor:pointer;">삭제</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <button id="detailResetBtn" title="위치(도형)는 그대로 두고 입력된 조사 내용만 지웁니다" style="flex:1;background:rgba(251,140,0,0.1);border:1px solid #FB8C00;color:#FB8C00;border-radius:7px;padding:10px;font-size:12.5px;font-weight:700;cursor:pointer;">🧹 속성삭제</button>
+      <button id="detailDeleteBtn" title="위치(도형)와 조사 데이터를 모두 영구 삭제합니다" style="flex:1;background:rgba(211,47,47,0.14);border:1.5px solid var(--st-bad);color:var(--st-bad);border-radius:7px;padding:10px;font-size:12.5px;font-weight:800;cursor:pointer;">🗑 도형삭제</button>
     </div>
   `;
   document.getElementById('detailCloseBtn').addEventListener('click', closeDetailModal);
   document.getElementById('detailBottomClose').addEventListener('click', closeDetailModal);
+  document.getElementById('detailResetBtn').addEventListener('click', ()=>resetBasinAttributes(b.id));
   document.getElementById('detailDeleteBtn').addEventListener('click', ()=>deleteBasin(b.id));
   document.getElementById('detailMoveBtn').addEventListener('click', ()=>startMoveMode(b.id));
   panel.querySelectorAll('.status-seg button[data-s]').forEach(btn=>{
