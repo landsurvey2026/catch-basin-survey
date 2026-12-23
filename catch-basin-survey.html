@@ -402,7 +402,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.11 · 2026-12-23';
+const APP_VERSION = 'v2.12 · 2026-12-23';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -416,6 +416,36 @@ const useFirebase = () => !!FIREBASE_URL;
 
 /* VWorld 지도 API 키 - 기존 원형관로 프로그램에서 쓰시던 키를 그대로 넣어주세요 (공개 지도타일용 키라 재사용 가능합니다) */
 const VWORLD_KEY = '085629E1-A86D-4591-B2A8-B44E900B4866';
+
+/* ---------- 자동 업데이트 확인 (아이패드 홈 화면 아이콘처럼 새로고침 버튼이 없는 환경 대응) ----------
+   앱을 열 때마다 서버에 있는 index.html을 캐시 없이 한 번 더 받아와서 APP_VERSION을 비교합니다.
+   서버에 더 새 버전이 있으면 토스트를 띄운 뒤 자동으로 새로고침해서 최신 버전을 적용합니다.
+   (수동으로 Safari 캐시를 지우지 않아도 되게 하기 위한 기능입니다) */
+(function checkForUpdate(){
+  try{
+    const probeUrl = location.pathname + (location.pathname.indexOf('?')===-1 ? '?' : '&') + '_cb=' + Date.now();
+    fetch(probeUrl, { cache:'no-store' })
+      .then(res => res.ok ? res.text() : null)
+      .then(text => {
+        if(!text) return;
+        const m = text.match(/const APP_VERSION\s*=\s*'([^']+)'/);
+        if(!m) return;
+        const latest = m[1];
+        if(!latest || latest === APP_VERSION) return; // 이미 최신 버전
+        const anyModalOpen = document.querySelector('.detail-modal.open, .add-modal.open, .menu-modal.open');
+        if(anyModalOpen){
+          // 입력 중일 수 있으니 강제로 새로고침하지 않고 안내만 합니다.
+          showToast(`새 버전(${latest})이 있습니다 — 작업 완료 후 앱을 다시 열어주세요`);
+          return;
+        }
+        showToast(`새 버전(${latest})이 있습니다 — 잠시 후 자동으로 새로고침합니다`);
+        setTimeout(()=>{
+          location.replace(location.pathname + (location.pathname.indexOf('?')===-1 ? '?' : '&') + '_cb=' + Date.now());
+        }, 1600);
+      })
+      .catch(()=>{ /* 오프라인이거나 네트워크 오류면 조용히 무시 (기존 버전 계속 사용) */ });
+  }catch(e){ /* 무시 */ }
+})();
 
 function fmtCoord(v){
   const n = Number(v);
