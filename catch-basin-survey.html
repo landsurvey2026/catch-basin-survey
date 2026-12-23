@@ -326,6 +326,10 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
           </div>
         </div>
         <div class="side-section" style="border-top:1px solid var(--border);padding-top:14px;">
+          <label style="font-size:11px;color:var(--text-dim);font-weight:700;display:block;margin-bottom:10px;">받이 종류별 현황</label>
+          <div id="typeStatsWrap" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+        <div class="side-section" style="border-top:1px solid var(--border);padding-top:14px;">
           <label style="font-size:11px;color:var(--text-dim);font-weight:700;display:block;margin-bottom:10px;">조사 항목 분포</label>
           <div id="conditionStatsWrap" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
@@ -422,7 +426,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.13 · 2026-12-23';
+const APP_VERSION = 'v2.15 · 2026-12-23';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1154,9 +1158,29 @@ let cadLayerGroup = null;
 let cadDirty = true; // 처음 한 번은 반드시 그려야 하므로 true로 시작
 let pendingCrossingCoords = null; // 횡단하수거 레이어 라인을 클릭해 받이번호 입력을 기다리는 중인 좌표
 function markCadDirty(){ cadDirty = true; }
+// 클릭한 지점 근처(이 거리 이내, 미터)에 이미 등록(측량)된 횡단하수거 받이가 있으면 새로 추가하지 않고
+// 그 기존 항목을 열어서 보여줍니다. 선 전체가 아니라 "클릭한 좌표" 기준으로 찾기 때문에, 같은 횡단하수거
+// 선 위에 여러 지점이 있어도 각 지점은 독립적으로 기존/신규가 구분됩니다.
+const CROSSING_MATCH_RADIUS = 6;
+function findNearbyCrossingBasin(x, y){
+  let bestId = null, bestDist = CROSSING_MATCH_RADIUS;
+  state.order.forEach(id=>{
+    const b = state.basins[id];
+    if(!b || b.basinType !== '횡단하수거') return;
+    const d = Math.hypot((b.x||0)-x, (b.y||0)-y);
+    if(d <= bestDist){ bestDist = d; bestId = id; }
+  });
+  return bestId;
+}
 function handleCrossingLineClick(latlng){
   const coords = fromLatLng(latlng.lat, latlng.lng);
   if(!coords){ showToast('좌표 변환 실패'); return; }
+  const existingId = findNearbyCrossingBasin(coords.x, coords.y);
+  if(existingId){
+    // 이미 측량·등록되어 있는 받이이므로 "추가"가 아니라 일반 받이처럼 기존 항목을 바로 엽니다.
+    selectBasin(existingId);
+    return;
+  }
   pendingCrossingCoords = coords;
   document.getElementById('newBasinId').value = '';
   const titleEl = document.getElementById('addModalTitle');
@@ -1366,27 +1390,11 @@ function setStatsCollapsed(val){
   applyStatsCollapsed();
 }
 applyStatsCollapsed();
-(function wireStatsToggle(){
-  const handle = document.getElementById('statsToggle');
-  let dragging = false, startY = 0, moved = false;
-  handle.addEventListener('click', ()=>{ if(!moved) setStatsCollapsed(!statsCollapsed); });
-  handle.addEventListener('touchstart', (e)=>{
-    dragging = true; moved = false; startY = e.touches[0].clientY;
-  }, {passive:true});
-  handle.addEventListener('touchmove', (e)=>{
-    if(!dragging) return;
-    const dy = e.touches[0].clientY - startY;
-    if(Math.abs(dy) > 8) moved = true;
-  }, {passive:true});
-  handle.addEventListener('touchend', (e)=>{
-    if(!dragging) return;
-    dragging = false;
-    const dy = (e.changedTouches[0].clientY - startY);
-    if(dy < -10) setStatsCollapsed(true);
-    else if(dy > 10) setStatsCollapsed(false);
-    setTimeout(()=>{ moved = false; }, 50);
-  });
-})();
+// 아이패드 등 터치 환경에서 "위로 밀면 접기 / 아래로 밀면 펼치기"처럼 드래그 방향으로
+// 구분하던 방식이 불안정해서(한 번 접고 나면 다시 펼쳐지지 않는 문제) 제거했습니다.
+// 이제는 방향과 상관없이 탭(클릭)할 때마다 접힘↔펼침이 토글되는 단순한 방식이라
+// PC·모바일·아이패드에서 항상 동일하게 동작합니다.
+document.getElementById('statsToggle').addEventListener('click', ()=> setStatsCollapsed(!statsCollapsed));
 
 /* ---------- 대시보드 ---------- */
 let statusHighlight = '';
@@ -2339,6 +2347,22 @@ function renderPeriodTable(){
     }).join('')
   }</tbody></table>`;
 }
+function renderTypeStats(){
+  const wrap = document.getElementById('typeStatsWrap');
+  if(!wrap) return;
+  const all = state.order.map(id=>state.basins[id]).filter(Boolean);
+  const types = [ { key:'일반받이', label:'일반받이' }, { key:'횡단하수거', label:'횡단하수거' } ];
+  wrap.innerHTML = types.map(t=>{
+    const list = all.filter(b=>(b.basinType||'일반받이')===t.key);
+    const total = list.length;
+    const done = list.filter(b=>b.status==='완료').length;
+    const pct = total ? Math.round(done/total*100) : 0;
+    return `<div style="display:flex;align-items:center;justify-content:space-between;background:var(--panel-2);border:1px solid var(--border);border-radius:7px;padding:8px 10px;font-size:11.5px;">
+      <span style="font-weight:700;">${t.label}</span>
+      <span style="color:var(--text-dim);">전체 <b style="color:var(--text);">${total}</b> · 완료 <b style="color:var(--st-done);">${done}</b> (${pct}%)</span>
+    </div>`;
+  }).join('');
+}
 function renderStatsModal(){
   const all = state.order.map(id=>state.basins[id]).filter(Boolean);
   const total = all.length;
@@ -2346,6 +2370,7 @@ function renderStatsModal(){
   document.getElementById('statsTotal').textContent = total;
   document.getElementById('statsDone').textContent = done;
   document.getElementById('statsPct').textContent = total ? Math.round(done/total*100) : 0;
+  renderTypeStats();
   renderConditionStats();
   renderPeriodTable();
 }
