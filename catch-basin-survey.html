@@ -42,6 +42,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .dash-card:hover{background:rgba(255,255,255,0.14);}
 .dash-card.sel{outline:2px solid #fff;}
 .dash-card .n{font-size:20px;font-weight:800;color:#fff;font-family:var(--mono);}
+.dash-card .n-sub{font-size:12px;font-weight:700;color:rgba(255,255,255,0.6);margin-left:3px;}
 .dash-card .l{font-size:10px;color:rgba(255,255,255,0.7);margin-top:2px;}
 .dash-card.none .n{color:#CFE0F5;}
 .dash-card.done .n{color:#7CFFB2;}
@@ -231,9 +232,9 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
         <div class="progress-bar"><div class="progress-fill" id="progFill" style="width:0%"></div></div>
       </div>
       <div class="dash" id="dashCards">
-        <div class="dash-card" data-status=""><div class="n" id="totalCount">0</div><div class="l">전체</div></div>
-        <div class="dash-card none" data-status="미착수"><div class="n" id="noneCount">0</div><div class="l">미착수</div></div>
-        <div class="dash-card done" data-status="완료"><div class="n" id="doneCount">0</div><div class="l">완료</div></div>
+        <div class="dash-card" data-status=""><div class="n"><span id="totalCount">0</span><span class="n-sub" id="totalCrossCount"></span></div><div class="l">전체</div></div>
+        <div class="dash-card none" data-status="미착수"><div class="n"><span id="noneCount">0</span><span class="n-sub" id="noneCrossCount"></span></div><div class="l">미착수</div></div>
+        <div class="dash-card done" data-status="완료"><div class="n"><span id="doneCount">0</span><span class="n-sub" id="doneCrossCount"></span></div><div class="l">완료</div></div>
       </div>
     </div>
     <div class="stats-toggle" id="statsToggle" title="통계 영역 접기/펼치기">
@@ -288,7 +289,8 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
           </div>
           <div class="mode-hint" id="dxfStatusHint">아직 업로드된 DXF가 없습니다.</div>
           <div id="dxfLayerList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:220px;overflow-y:auto;"></div>
-          <button id="dxfClearBtn" style="width:100%;margin-top:8px;background:rgba(211,47,47,0.08);border:1px solid var(--st-bad);color:var(--st-bad);border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">🗑 CAD 선형 삭제</button>
+          <button id="dxfExportBtn" style="width:100%;margin-top:8px;background:rgba(13,148,136,0.1);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">⬇ CAD 선형 내보내기 (GeoJSON)</button>
+          <button id="dxfClearBtn" style="width:100%;margin-top:8px;background:rgba(211,47,47,0.08);border:1px solid var(--st-bad);color:var(--st-bad);border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">🗑 CAD 선형 전체 삭제</button>
         </div>
         <div class="side-section" style="border-top:1px solid var(--border);">
           <div style="font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:8px;">조사자 관리</div>
@@ -426,7 +428,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.15 · 2026-12-23';
+const APP_VERSION = 'v2.16 · 2026-12-23';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1135,6 +1137,44 @@ document.getElementById('dxfInput').addEventListener('change', async (e)=>{
   }
   e.target.value = '';
 });
+/* CAD 선형 내보내기: 업로드된 DXF의 각 레이어를 GeoJSON(LineString)으로 내보냅니다.
+   DXF 원본 파일 자체는 저장해두지 않고 좌표만 파싱해서 state.cad.layers에 저장하므로,
+   다른 사람과 공유하거나 백업해두고 싶을 때 이 버튼으로 QGIS 등에서 열 수 있는 형태로 받을 수 있습니다. */
+document.getElementById('dxfExportBtn').addEventListener('click', ()=>{
+  const layers = (state.cad && state.cad.layers) || {};
+  const names = Object.keys(layers);
+  if(!names.length){ showToast('내보낼 CAD 선형이 없습니다'); return; }
+  const styles = state.cad.layerStyle || {};
+  const features = [];
+  names.forEach(name=>{
+    const st = styles[name] || {};
+    (layers[name]||[]).forEach(pts=>{
+      const coords = pts.map(([x,y])=>{
+        const ll = toLatLng(x,y);
+        return ll ? [ll[1], ll[0]] : null; // GeoJSON은 [lng,lat] 순서
+      }).filter(Boolean);
+      if(coords.length < 2) return;
+      features.push({
+        type:'Feature',
+        properties:{ layer:name, color: st.color||'#4A90D9', isCrossingLayer: name===state.cad.crossingLayerName },
+        geometry:{ type:'LineString', coordinates: coords }
+      });
+    });
+  });
+  if(!features.length){ showToast('내보낼 CAD 선형이 없습니다'); return; }
+  const geojson = { type:'FeatureCollection', features };
+  const blob = new Blob([JSON.stringify(geojson)], { type:'application/geo+json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const today = new Date().toISOString().slice(0,10);
+  a.href = url;
+  a.download = `CAD선형_${today}.geojson`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+  showToast(`CAD 선형 내보내기 완료 · 레이어 ${names.length}개 · ${features.length}개 선`);
+});
 document.getElementById('dxfClearBtn').addEventListener('click', async ()=>{
   if(!Object.keys(state.cad.layers||{}).length){ showToast('삭제할 CAD 선형이 없습니다'); return; }
   if(!confirm('업로드된 CAD 관로선형을 모두 삭제할까요?')) return;
@@ -1411,9 +1451,18 @@ function renderDashboard(){
   const total = all.length;
   const none = all.filter(b=>b.status==='미착수').length;
   const done = all.filter(b=>b.status==='완료').length;
+  // 횡단하수거는 별도 종류이지만 같은 숫자 안에 섞여 있으면 구분이 안 되므로, 각 칸 옆 괄호에
+  // "그 중 횡단하수거가 몇 개인지"를 함께 표시합니다. 예: 전체 1991(300) → 전체 1991개 중 300개가 횡단하수거.
+  const isCross = b=>b.basinType==='횡단하수거';
+  const totalCross = all.filter(isCross).length;
+  const noneCross = all.filter(b=>b.status==='미착수' && isCross(b)).length;
+  const doneCross = all.filter(b=>b.status==='완료' && isCross(b)).length;
   document.getElementById('totalCount').textContent = total;
   document.getElementById('noneCount').textContent = none;
   document.getElementById('doneCount').textContent = done;
+  document.getElementById('totalCrossCount').textContent = `(${totalCross})`;
+  document.getElementById('noneCrossCount').textContent = `(${noneCross})`;
+  document.getElementById('doneCrossCount').textContent = `(${doneCross})`;
   document.getElementById('totalCount2').textContent = total;
   document.getElementById('doneCount2').textContent = done;
   const pct = total ? Math.round(done/total*100) : 0;
