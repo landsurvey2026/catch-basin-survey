@@ -428,7 +428,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.16 · 2026-12-23';
+const APP_VERSION = 'v2.17 · 2026-12-23';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -582,6 +582,29 @@ let state = { order: [], basins: {}, inspectors: [] };
 function blankRecord(id, x, y, z, needsSurvey){
   return ensureBasinShape({ id, x, y, z, status:'미착수', inspector:'', date:'', note:'', needsSurvey: !!needsSurvey });
 }
+// 한글 레이어 이름이 과거에 다른 유니코드 정규화 형태(NFC/NFD)로 저장돼 있었을 수도 있으므로,
+// 저장된 state를 불러올 때마다 CAD 레이어 이름들을 전부 NFC로 통일합니다(같은 이름이 둘로 나뉘어
+// 있었다면 하나로 합칩니다). 이렇게 해야 "DXF를 다시 올렸더니 횡단하수거가 선택 안 됨" 같은
+// 문제가 재발하지 않습니다.
+function normalizeCadLayerNames(){
+  const layers = state.cad.layers || {};
+  const normLayers = {};
+  Object.keys(layers).forEach(name=>{
+    const n = name.normalize('NFC');
+    normLayers[n] = (normLayers[n] || []).concat(layers[name]);
+  });
+  state.cad.layers = normLayers;
+
+  const styles = state.cad.layerStyle || {};
+  const normStyles = {};
+  Object.keys(styles).forEach(name=>{
+    const n = name.normalize('NFC');
+    if(!normStyles[n]) normStyles[n] = styles[name];
+  });
+  state.cad.layerStyle = normStyles;
+
+  if(state.cad.crossingLayerName) state.cad.crossingLayerName = state.cad.crossingLayerName.normalize('NFC');
+}
 function ensureStateDefaults(){
   if(!state.order) state.order = [];
   if(!state.basins) state.basins = {};
@@ -591,6 +614,7 @@ function ensureStateDefaults(){
   if(state.cad.crossingLayerName === undefined) state.cad.crossingLayerName = '';
   if(!state.cad.layerStyle) state.cad.layerStyle = {};
   if(typeof state.cad.mergeTol !== 'number') state.cad.mergeTol = 1.0;
+  normalizeCadLayerNames();
   ensureCadLayerStyles();
   Object.keys(state.basins).forEach(id=> ensureBasinShape(state.basins[id]));
 }
@@ -866,7 +890,9 @@ function parseDXF(text){
   const layers = {};
   function pushLine(layer, pts){
     if(pts.length < 2) return;
-    const name = decodeDxfUnicodeEscapes(layer || '0');
+    // 한글 레이어 이름은 운영체제/프로그램에 따라 다른 유니코드 정규화 형태(NFC/NFD)로 저장될 수 있어서,
+    // 겉보기엔 같은 이름(예: "횡단받이")인데도 문자열 비교가 실패할 수 있습니다. 항상 NFC로 통일합니다.
+    const name = decodeDxfUnicodeEscapes(layer || '0').normalize('NFC');
     if(!layers[name]) layers[name] = [];
     layers[name].push(pts);
   }
@@ -1121,8 +1147,11 @@ document.getElementById('dxfInput').addEventListener('change', async (e)=>{
     if(!names.length){ showToast('DXF에서 선(LINE/POLYLINE/ARC) 데이터를 찾지 못했습니다'); e.target.value=''; return; }
     state.cad.layers = layers;
     state.cad.layerStyle = {};
-    // 기존에 쓰던 이름(예: 횡단하수거)이 새 파일에도 있으면 그대로 유지, 없으면 비워둠
-    state.cad.crossingLayerName = names.includes(state.cad.crossingLayerName) ? state.cad.crossingLayerName : (names.includes('횡단하수거') ? '횡단하수거' : '');
+    // 기존에 쓰던 이름(예: 횡단받이)이 새 파일에도 있으면 그대로 유지, 없으면 비워둠.
+    // (names는 pushLine에서 이미 NFC로 정규화됨. crossingLayerName도 비교 전에 NFC로 맞춰줍니다.)
+    state.cad.crossingLayerName = (state.cad.crossingLayerName || '').normalize('NFC');
+    state.cad.crossingLayerName = names.includes(state.cad.crossingLayerName) ? state.cad.crossingLayerName
+      : (names.includes('횡단받이') ? '횡단받이' : (names.includes('횡단하수거') ? '횡단하수거' : ''));
     ensureCadLayerStyles();
     await saveState();
     markCadDirty();
