@@ -428,7 +428,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.17 · 2026-12-23';
+const APP_VERSION = 'v2.18 · 2026-12-23';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1041,13 +1041,22 @@ function dxfEntityCount(layers){
   return Object.values(layers).reduce((sum, arr)=>sum+arr.length, 0);
 }
 const CAD_DEFAULT_PALETTE = ['#4A90D9','#43A047','#8E24AA','#00ACC1','#C0CA33','#6D4C41','#5C6BC0','#D81B60'];
+// 표준 레이어 이름(관망관로/도로/횡단하수거)은 CAD 원본 색상(빨강/회색/초록)과 맞춰서 항상 같은 색으로
+// 보이게 합니다. "2권역_대상관로"·"횡단받이"는 예전에 쓰던 이름이라 하위호환으로 같이 남겨둡니다.
+// (횡단하수거/횡단받이는 어차피 클릭등록 레이어로 지정되면 아래에서 주황색으로 덮어씌워집니다.)
+const NAMED_LAYER_COLORS = {
+  '관망관로':'#E53935', '2권역_대상관로':'#E53935',
+  '도로':'#9E9E9E',
+  '횡단하수거':'#00C853', '횡단받이':'#00C853'
+};
 function ensureCadLayerStyles(){
   if(!state.cad.layerStyle) state.cad.layerStyle = {};
   const names = Object.keys(state.cad.layers||{});
   names.forEach((name, idx)=>{
     if(!state.cad.layerStyle[name]){
       const isCrossing = name === state.cad.crossingLayerName;
-      state.cad.layerStyle[name] = { color: isCrossing ? '#FB8C00' : CAD_DEFAULT_PALETTE[idx % CAD_DEFAULT_PALETTE.length], visible: true };
+      const color = isCrossing ? '#FB8C00' : (NAMED_LAYER_COLORS[name] || CAD_DEFAULT_PALETTE[idx % CAD_DEFAULT_PALETTE.length]);
+      state.cad.layerStyle[name] = { color, visible: true };
     }
   });
   // 더 이상 존재하지 않는 레이어의 스타일은 정리
@@ -1147,11 +1156,12 @@ document.getElementById('dxfInput').addEventListener('change', async (e)=>{
     if(!names.length){ showToast('DXF에서 선(LINE/POLYLINE/ARC) 데이터를 찾지 못했습니다'); e.target.value=''; return; }
     state.cad.layers = layers;
     state.cad.layerStyle = {};
-    // 기존에 쓰던 이름(예: 횡단받이)이 새 파일에도 있으면 그대로 유지, 없으면 비워둠.
+    // 기존에 쓰던 이름이 새 파일에도 있으면 그대로 유지, 없으면 비워둠.
     // (names는 pushLine에서 이미 NFC로 정규화됨. crossingLayerName도 비교 전에 NFC로 맞춰줍니다.)
+    // "횡단하수거"가 새 표준 이름이고, "횡단받이"는 예전에 쓰던 이름(하위호환)입니다.
     state.cad.crossingLayerName = (state.cad.crossingLayerName || '').normalize('NFC');
     state.cad.crossingLayerName = names.includes(state.cad.crossingLayerName) ? state.cad.crossingLayerName
-      : (names.includes('횡단받이') ? '횡단받이' : (names.includes('횡단하수거') ? '횡단하수거' : ''));
+      : (names.includes('횡단하수거') ? '횡단하수거' : (names.includes('횡단받이') ? '횡단받이' : ''));
     ensureCadLayerStyles();
     await saveState();
     markCadDirty();
