@@ -174,10 +174,12 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .auto-label-tag{flex-shrink:0;background:var(--accent);color:#fff;border-radius:4px;padding:1px 7px;font-size:10.5px;font-weight:700;font-family:inherit;}
 
 /* ---------- add modal ---------- */
-.add-backdrop{display:none;position:fixed;inset:0;background:rgba(15,20,26,0.35);z-index:930;}
+.add-backdrop{display:none;position:fixed;inset:0;background:rgba(15,20,26,0.35);z-index:930;pointer-events:none;}
 .add-backdrop.open{display:block;}
 .add-modal{display:none;flex-direction:column;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:300px;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 24px 70px rgba(10,15,25,0.4);z-index:931;overflow:hidden;border-top:3px solid var(--accent);}
 .add-modal.open{display:flex;}
+#addModal .menu-modal-header{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none;}
+.add-modal.dragging{box-shadow:0 30px 80px rgba(10,15,25,0.55);}
 
 .toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,20px);background:#1A1D20;color:#fff;padding:12px 18px;border-radius:10px;font-size:12.5px;box-shadow:0 10px 30px rgba(0,0,0,0.4);z-index:999;opacity:0;pointer-events:none;transition:all .25s;display:flex;align-items:center;}
 .toast.show{opacity:1;transform:translate(-50%,0);}
@@ -400,7 +402,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.10 · 2026-12-22';
+const APP_VERSION = 'v2.11 · 2026-12-23';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1109,6 +1111,7 @@ function handleCrossingLineClick(latlng){
   if(titleEl) titleEl.textContent = '횡단하수거 받이 등록 (CAD 선형)';
   if(hintEl) hintEl.textContent = '클릭한 CAD 선형 위치로 바로 등록됩니다. 받이번호만 입력해주세요.';
   document.getElementById('addBasinNextBtn').textContent = '등록하기';
+  resetAddModalPosition();
   document.getElementById('addModal').classList.add('open');
   document.getElementById('addBackdrop').classList.add('open');
   setTimeout(()=>document.getElementById('newBasinId').focus(), 80);
@@ -1790,9 +1793,18 @@ function openAddModal(){
   pendingCrossingCoords = null;
   resetAddModalToDefault();
   document.getElementById('newBasinId').value = '';
+  resetAddModalPosition();
   document.getElementById('addModal').classList.add('open');
   document.getElementById('addBackdrop').classList.add('open');
   setTimeout(()=>document.getElementById('newBasinId').focus(), 80);
+}
+// 추가창을 열 때마다 화면 중앙으로 위치를 되돌립니다(드래그로 옮겨놨어도 다음에 열면 다시 중앙에서 시작).
+function resetAddModalPosition(){
+  const modal = document.getElementById('addModal');
+  if(!modal) return;
+  modal.style.left = '50%';
+  modal.style.top = '50%';
+  modal.style.transform = 'translate(-50%,-50%)';
 }
 function resetAddModalToDefault(){
   const titleEl = document.getElementById('addModalTitle');
@@ -1833,6 +1845,57 @@ document.getElementById('addBasinNextBtn').addEventListener('click', ()=>{
   closeAddModal();
   showToast('지도를 눌러 빗물받이 위치를 지정하세요');
 });
+
+/* ---------- 추가창(#addModal) 드래그 이동 ----------
+   상단 제목줄(헤더)을 마우스/손가락으로 누른 채 끌면 추가창을 원하는 위치로 옮길 수 있습니다.
+   배경(add-backdrop)은 pointer-events:none이라 추가창이 열려 있어도 지도는 그대로 확대/축소·이동이 됩니다. */
+(function enableAddModalDrag(){
+  const modal = document.getElementById('addModal');
+  const header = modal && modal.querySelector('.menu-modal-header');
+  if(!modal || !header) return;
+  let dragging = false, offsetX = 0, offsetY = 0;
+  function pointFromEvent(e){
+    if(e.touches && e.touches.length) return { x:e.touches[0].clientX, y:e.touches[0].clientY };
+    return { x:e.clientX, y:e.clientY };
+  }
+  function startDrag(e){
+    if(e.target.closest('.menu-modal-close')) return; // 닫기(✕) 버튼은 드래그 시작에서 제외
+    const pt = pointFromEvent(e);
+    const rect = modal.getBoundingClientRect();
+    // 중앙정렬(top/left:50%, transform:translate(-50%,-50%)) 상태에서 드래그를 시작하면,
+    // 현재 화면상 위치를 고정 좌표로 바꿔서 이후 자유롭게 움직일 수 있게 합니다.
+    modal.style.left = rect.left + 'px';
+    modal.style.top = rect.top + 'px';
+    modal.style.transform = 'none';
+    offsetX = pt.x - rect.left;
+    offsetY = pt.y - rect.top;
+    dragging = true;
+    modal.classList.add('dragging');
+    e.preventDefault();
+  }
+  function onDrag(e){
+    if(!dragging) return;
+    const pt = pointFromEvent(e);
+    let nx = pt.x - offsetX, ny = pt.y - offsetY;
+    const maxX = window.innerWidth - modal.offsetWidth - 4;
+    const maxY = window.innerHeight - modal.offsetHeight - 4;
+    nx = Math.max(4, Math.min(nx, Math.max(4, maxX)));
+    ny = Math.max(4, Math.min(ny, Math.max(4, maxY)));
+    modal.style.left = nx + 'px';
+    modal.style.top = ny + 'px';
+    e.preventDefault();
+  }
+  function endDrag(){
+    dragging = false;
+    modal.classList.remove('dragging');
+  }
+  header.addEventListener('mousedown', startDrag);
+  window.addEventListener('mousemove', onDrag);
+  window.addEventListener('mouseup', endDrag);
+  header.addEventListener('touchstart', startDrag, { passive:false });
+  window.addEventListener('touchmove', onDrag, { passive:false });
+  window.addEventListener('touchend', endDrag);
+})();
 
 /* ---------- Leaflet 지도 ---------- */
 let leafletMap = null, markerLayer = null, labelLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false, touchRenderer = null;
