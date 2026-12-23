@@ -232,7 +232,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
         <div class="progress-bar"><div class="progress-fill" id="progFill" style="width:0%"></div></div>
       </div>
       <div class="dash" id="dashCards">
-        <div class="dash-card" data-status=""><div class="n"><span id="totalCount">0</span><span class="n-sub" id="totalCrossCount"></span></div><div class="l">전체</div></div>
+        <div class="dash-card" data-status=""><div class="n"><span id="totalCount">0</span><span class="n-sub" id="totalCrossCount" title="횡단하수거: 등록된 받이 수 / CAD 선형상 전체 지점 수"></span></div><div class="l">전체</div></div>
         <div class="dash-card none" data-status="미착수"><div class="n"><span id="noneCount">0</span><span class="n-sub" id="noneCrossCount"></span></div><div class="l">미착수</div></div>
         <div class="dash-card done" data-status="완료"><div class="n"><span id="doneCount">0</span><span class="n-sub" id="doneCrossCount"></span></div><div class="l">완료</div></div>
       </div>
@@ -289,6 +289,8 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
           </div>
           <div class="mode-hint" id="dxfStatusHint">아직 업로드된 DXF가 없습니다.</div>
           <div id="dxfLayerList" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:220px;overflow-y:auto;"></div>
+          <button id="autoRegisterBtn" style="width:100%;margin-top:8px;background:rgba(251,140,0,0.1);border:1px solid #FB8C00;color:#FB8C00;border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">🔄 횡단하수거 전체 자동 등록</button>
+          <div style="font-size:9.5px;color:var(--text-dim);margin-top:4px;">CAD 선형 위의 모든 지점을 받이로 자동 생성합니다(이미 등록된 지점은 건드리지 않음). 허용오차를 바꾼 뒤 다시 눌러서 재적용할 수 있습니다.</div>
           <button id="dxfExportBtn" style="width:100%;margin-top:8px;background:rgba(13,148,136,0.1);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">⬇ CAD 선형 내보내기 (GeoJSON)</button>
           <button id="dxfClearBtn" style="width:100%;margin-top:8px;background:rgba(211,47,47,0.08);border:1px solid var(--st-bad);color:var(--st-bad);border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">🗑 CAD 선형 전체 삭제</button>
         </div>
@@ -428,7 +430,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.18 · 2026-12-23';
+const APP_VERSION = 'v2.21 · 2026-12-23';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1129,12 +1131,16 @@ document.getElementById('crossingLayerNameSelect').addEventListener('change', (e
   ensureCadLayerStyles();
   // 새로 지정된 클릭등록 레이어는 주황색으로 기본 지정
   if(state.cad.crossingLayerName) state.cad.layerStyle[state.cad.crossingLayerName].color = '#FB8C00';
+  // 레이어를 바꿔 지정하면 그 레이어 위의 지점들도 바로 자동 등록합니다.
+  const { created, existing } = autoRegisterCrossingBasins();
   saveState();
   markCadDirty();
   renderCadLayer();
   renderDxfLayerList();
   updateDxfStatusHint();
   syncCadMergeTolUI();
+  renderAll();
+  if(state.cad.crossingLayerName) showToast(`횡단하수거 자동 등록 · 신규 ${created}개 / 기존 유지 ${existing}개`);
 });
 document.getElementById('cadMergeTolInput').addEventListener('input', (e)=>{
   const v = parseFloat(e.target.value);
@@ -1163,6 +1169,9 @@ document.getElementById('dxfInput').addEventListener('change', async (e)=>{
     state.cad.crossingLayerName = names.includes(state.cad.crossingLayerName) ? state.cad.crossingLayerName
       : (names.includes('횡단하수거') ? '횡단하수거' : (names.includes('횡단받이') ? '횡단받이' : ''));
     ensureCadLayerStyles();
+    // 횡단하수거 레이어가 지정돼 있으면(새로 찾았거나 이전 선택 유지) CAD 선형 위의 모든 지점을
+    // 자동으로 받이로 등록합니다 — 이미 CAD로 정밀 측량된 좌표라 사람이 일일이 클릭할 필요가 없습니다.
+    const { created, existing } = autoRegisterCrossingBasins();
     await saveState();
     markCadDirty();
     renderCadLayer();
@@ -1170,7 +1179,9 @@ document.getElementById('dxfInput').addEventListener('change', async (e)=>{
     renderDxfLayerList();
     updateDxfStatusHint();
   syncCadMergeTolUI();
-    showToast(`DXF 업로드 완료 · 레이어 ${names.length}개 · 선분 ${dxfEntityCount(layers)}개`);
+    renderAll();
+    const autoNote = state.cad.crossingLayerName ? ` · 횡단하수거 자동등록 신규 ${created}개/기존유지 ${existing}개` : '';
+    showToast(`DXF 업로드 완료 · 레이어 ${names.length}개 · 선분 ${dxfEntityCount(layers)}개${autoNote}`);
   }catch(err){
     showToast('DXF 읽기 실패: ' + err.message);
   }
@@ -1179,6 +1190,9 @@ document.getElementById('dxfInput').addEventListener('change', async (e)=>{
 /* CAD 선형 내보내기: 업로드된 DXF의 각 레이어를 GeoJSON(LineString)으로 내보냅니다.
    DXF 원본 파일 자체는 저장해두지 않고 좌표만 파싱해서 state.cad.layers에 저장하므로,
    다른 사람과 공유하거나 백업해두고 싶을 때 이 버튼으로 QGIS 등에서 열 수 있는 형태로 받을 수 있습니다. */
+document.getElementById('autoRegisterBtn').addEventListener('click', ()=>{
+  runAutoRegisterCrossingBasins(true);
+});
 document.getElementById('dxfExportBtn').addEventListener('click', ()=>{
   const layers = (state.cad && state.cad.layers) || {};
   const names = Object.keys(layers);
@@ -1250,6 +1264,49 @@ function findNearbyCrossingBasin(x, y){
     if(d <= bestDist){ bestDist = d; bestId = id; }
   });
   return bestId;
+}
+/* ---------- 횡단하수거 전체 자동 등록 ----------
+   CAD 선형(DXF)에 이미 정밀 측량된 좌표가 있으므로, 사람이 일일이 선을 클릭해서 번호를 입력할 필요 없이
+   클릭등록 레이어로 지정된 선 위의 모든 지점을 자동으로 받이로 만들어둡니다("횡단-001"~). 이미 등록된
+   지점(현장에서 실제 번호로 등록한 것 포함) 근처는 건드리지 않고, 새로 생기는 지점만 번호를 이어서
+   붙입니다. 만든 직후 상태는 전부 "미착수"이고 좌표는 이미 CAD 측량값이라 "정식측량 완료"로 둡니다.
+   사용자가 현장에서 실제 번호를 확인하면 상세창에서 받이번호를 언제든 직접 바꿀 수 있습니다. */
+function autoRegisterCrossingBasins(){
+  const crossingLayerName = state.cad && state.cad.crossingLayerName;
+  if(!crossingLayerName || !state.cad.layers || !state.cad.layers[crossingLayerName]){
+    return { created:0, existing:0 };
+  }
+  const tol = state.cad.mergeTol || 1.0;
+  const mergedSegs = mergeConnectedSegments(state.cad.layers[crossingLayerName], tol);
+  let maxAutoNum = 0;
+  state.order.forEach(id=>{
+    const m = /^횡단-(\d+)$/.exec(id);
+    if(m) maxAutoNum = Math.max(maxAutoNum, parseInt(m[1], 10));
+  });
+  let created = 0, existing = 0;
+  mergedSegs.forEach(chain=>{
+    if(!chain || chain.length < 2) return;
+    const mid = chain[Math.floor(chain.length/2)];
+    const mx = mid[0], my = mid[1];
+    if(findNearbyCrossingBasin(mx, my)){ existing++; return; }
+    maxAutoNum++;
+    let newId = `횡단-${String(maxAutoNum).padStart(3,'0')}`;
+    while(state.basins[newId]){ maxAutoNum++; newId = `횡단-${String(maxAutoNum).padStart(3,'0')}`; }
+    state.basins[newId] = blankRecord(newId, mx, my, 0, false);
+    state.basins[newId].basinType = '횡단하수거';
+    state.order.push(newId);
+    created++;
+  });
+  return { created, existing };
+}
+function runAutoRegisterCrossingBasins(showResultToast){
+  const { created, existing } = autoRegisterCrossingBasins();
+  if(created){ saveState(); renderAll(); }
+  if(showResultToast){
+    if(!state.cad.crossingLayerName) showToast('횡단하수거 레이어가 지정되지 않았습니다');
+    else if(!created && !existing) showToast('CAD 선형에서 지점을 찾지 못했습니다');
+    else showToast(`횡단하수거 자동 등록 · 신규 ${created}개 / 기존 유지 ${existing}개`);
+  }
 }
 function handleCrossingLineClick(latlng){
   const coords = fromLatLng(latlng.lat, latlng.lng);
@@ -1496,10 +1553,16 @@ function renderDashboard(){
   const totalCross = all.filter(isCross).length;
   const noneCross = all.filter(b=>b.status==='미착수' && isCross(b)).length;
   const doneCross = all.filter(b=>b.status==='완료' && isCross(b)).length;
+  // "전체" 칸의 괄호에는 등록된(받이로 만들어진) 횡단하수거 개수뿐 아니라, CAD의 "횡단하수거" 레이어에
+  // 실제로 몇 개의 선(클릭 가능한 지점)이 있는지도 "등록수/CAD전체수" 형태로 함께 보여줍니다.
+  // 예: (1/478) → DXF 선형에는 478개 지점이 있는데 그중 1개만 아직 등록(조사)됨.
+  const crossingLayerName = state.cad && state.cad.crossingLayerName;
+  const crossingLayerTotal = (crossingLayerName && state.cad.layers && state.cad.layers[crossingLayerName])
+    ? mergeConnectedSegments(state.cad.layers[crossingLayerName], state.cad.mergeTol || 1.0).length : 0;
   document.getElementById('totalCount').textContent = total;
   document.getElementById('noneCount').textContent = none;
   document.getElementById('doneCount').textContent = done;
-  document.getElementById('totalCrossCount').textContent = `(${totalCross})`;
+  document.getElementById('totalCrossCount').textContent = crossingLayerTotal ? `(${totalCross}/${crossingLayerTotal})` : `(${totalCross})`;
   document.getElementById('noneCrossCount').textContent = `(${noneCross})`;
   document.getElementById('doneCrossCount').textContent = `(${doneCross})`;
   document.getElementById('totalCount2').textContent = total;
@@ -2024,11 +2087,15 @@ document.getElementById('addBasinNextBtn').addEventListener('click', ()=>{
       showToast('이미 존재하는 받이번호입니다');
       return;
     }
-    state.basins[id] = blankRecord(id, coords.x, coords.y, 0, true);
+    // 횡단하수거는 지도를 어림짐작으로 클릭해서 찍는 게 아니라, 이미 정밀 측량된 CAD 선형(DXF) 위의
+    // 좌표를 그대로 가져와 등록하는 것이므로 "측량대기(임시좌표)"가 아니라 처음부터 "정식측량 완료"로
+    // 등록합니다. (needsSurvey=false) — 반면 아래쪽 일반받이를 지도 클릭으로 직접 추가하는 경우는
+    // 눈대중 위치라 여전히 측량대기로 남습니다.
+    state.basins[id] = blankRecord(id, coords.x, coords.y, 0, false);
     state.basins[id].basinType = '횡단하수거';
     state.order.push(id);
     saveState(); renderAll(); selectBasin(id);
-    showToast(`'${id}' 횡단하수거 받이가 CAD 선형 위치로 등록되었습니다`);
+    showToast(`'${id}' 횡단하수거 받이가 CAD 선형 위치로 등록되었습니다 (정식측량 완료)`);
     return;
   }
   addModeId = id;
