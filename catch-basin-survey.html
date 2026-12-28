@@ -437,7 +437,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.23 · 2026-12-28';
+const APP_VERSION = 'v2.24 · 2026-12-28';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -2204,7 +2204,7 @@ document.getElementById('addBasinNextBtn').addEventListener('click', ()=>{
 })();
 
 /* ---------- Leaflet 지도 ---------- */
-let leafletMap = null, markerLayer = null, labelLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false, touchRenderer = null;
+let leafletMap = null, markerLayer = null, labelLayer = null, myLocationLayer = null, baseLayers = {}, currentBase = 'map', hasFitBounds = false, touchRenderer = null;
 let showLabels = true;
 const LABEL_FLASH_MS = 5000; // 받이속성 라벨이 선택/입력 후 화면에 유지되는 시간
 const labelFlash = new Map(); // id -> timeoutId, 선택 해제 후에도 잠시 라벨을 보여주기 위한 타이머
@@ -2226,7 +2226,20 @@ const LocateControl = L.Control.extend({
     L.DomEvent.on(btn, 'click', function(e){
       L.DomEvent.preventDefault(e);
       if(!navigator.geolocation){ showToast('이 브라우저는 위치 정보를 지원하지 않습니다'); return; }
+      showToast('내 위치를 찾는 중...');
       map.locate({setView:true, maxZoom:18, enableHighAccuracy:true, timeout:10000});
+    });
+    // "내 위치"를 눌렀을 때 지도만 이동할 뿐, 실제 내 위치가 화면에 표시되지 않던 문제를 보강:
+    // 위치를 찾으면 파란 점(+정확도 범위 원)을 지도 위에 그려 보여줍니다. 전용 레이어(myLocationLayer)에
+    // 그리므로, 받이 데이터가 주기적으로 다시 그려져도(지우기/다시 그리기) 이 표시는 사라지지 않습니다.
+    map.on('locationfound', function(e){
+      myLocationLayer.clearLayers();
+      L.circle(e.latlng, { radius: e.accuracy, color:'#2979FF', weight:1, fillColor:'#2979FF', fillOpacity:0.12, interactive:false }).addTo(myLocationLayer);
+      L.circleMarker(e.latlng, { radius:8, weight:3, color:'#fff', fillColor:'#2979FF', fillOpacity:1, interactive:false }).addTo(myLocationLayer);
+      showToast('내 위치를 표시했습니다');
+    });
+    map.on('locationerror', function(e){
+      showToast('내 위치를 가져올 수 없습니다 (' + (e.message || '알 수 없는 오류') + ')');
     });
     return container;
   }
@@ -2325,6 +2338,7 @@ function initLeaflet(){
   baseLayers.map.addTo(leafletMap);
   markerLayer = L.layerGroup().addTo(leafletMap);
   labelLayer = L.layerGroup().addTo(leafletMap);
+  myLocationLayer = L.layerGroup().addTo(leafletMap);
   leafletMap.on('zoomend', renderLabels);
   // 확대/축소를 빠르게 반복하면 간혹 타일 일부가 비어(회색) 보이는 경우가 있어, 매번 확대/축소가
   // 끝날 때 지도 크기를 다시 계산시켜 그 영역을 새로고침하도록 보강합니다.
@@ -2612,6 +2626,11 @@ let lastCadSig = null;
     const active = document.activeElement;
     if(active && ['INPUT','TEXTAREA','SELECT'].includes(active.tagName)) return;
     if(Date.now() - lastSaveAt < 8000) return;
+    // 상세 패널에 아직 "저장" 버튼을 누르지 않은 입력 내용이 남아있는 동안에는, 다른 기기의
+    // 내용을 가져와 전체 상태를 덮어쓰지 않습니다. 그렇지 않으면 입력 후 한동안(15초 이상) 가만히
+    // 있을 때 이 주기적 동기화가 아직 저장되지 않은 방금 입력한 내용을 서버의 예전 값으로
+    // 덮어써버리는 문제가 있었습니다.
+    if(detailDirty) return;
     if(useFirebase()){
       try{
         const res = await fetch(fbEndpoint('basinSurvey'));
