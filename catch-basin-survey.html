@@ -42,7 +42,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .dash-card:hover{background:rgba(255,255,255,0.14);}
 .dash-card.sel{outline:2px solid #fff;}
 .dash-card .n{font-size:20px;font-weight:800;color:#fff;font-family:var(--mono);}
-.dash-card .n-sub{font-size:12px;font-weight:700;color:rgba(255,255,255,0.6);margin-left:3px;}
+.dash-card .n-sub{display:block;font-size:10px;font-weight:700;color:rgba(255,255,255,0.65);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .dash-card .l{font-size:10px;color:rgba(255,255,255,0.7);margin-top:2px;}
 .dash-card.none .n{color:#CFE0F5;}
 .dash-card.done .n{color:#7CFFB2;}
@@ -246,9 +246,9 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
         <div class="progress-bar"><div class="progress-fill" id="progFill" style="width:0%"></div></div>
       </div>
       <div class="dash" id="dashCards">
-        <div class="dash-card" data-status=""><div class="n"><span id="totalCount">0</span><span class="n-sub" id="totalCrossCount" title="횡단하수거: 등록된 받이 수 / CAD 선형상 전체 지점 수"></span></div><div class="l">전체</div></div>
-        <div class="dash-card none" data-status="미착수"><div class="n"><span id="noneCount">0</span><span class="n-sub" id="noneCrossCount"></span></div><div class="l">미착수</div></div>
-        <div class="dash-card done" data-status="완료"><div class="n"><span id="doneCount">0</span><span class="n-sub" id="doneCrossCount"></span></div><div class="l">완료</div></div>
+        <div class="dash-card" data-status=""><div class="n"><span id="totalCount">0</span></div><div class="n-sub" id="totalCrossCount" title="받이(일반받이)와 횡단하수거를 구분한 등록 수 · 횡단하수거는 CAD 선형상 전체 지점 수도 함께 표시"></div><div class="l">전체</div></div>
+        <div class="dash-card none" data-status="미착수"><div class="n"><span id="noneCount">0</span></div><div class="n-sub" id="noneCrossCount"></div><div class="l">미착수</div></div>
+        <div class="dash-card done" data-status="완료"><div class="n"><span id="doneCount">0</span></div><div class="n-sub" id="doneCrossCount"></div><div class="l">완료</div></div>
       </div>
     </div>
     <div class="stats-toggle" id="statsToggle" title="통계 영역 접기/펼치기">
@@ -386,10 +386,14 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
           <div id="conditionStatsWrap" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
         <div class="side-section" style="border-top:1px solid var(--border);padding-top:14px;">
+          <label style="font-size:11px;color:var(--text-dim);font-weight:700;display:block;margin-bottom:10px;">팀별 작업누계</label>
+          <div id="teamStatsWrap" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+        <div class="side-section" style="border-top:1px solid var(--border);padding-top:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
             <label style="font-size:11px;color:var(--text-dim);font-weight:700;">기간별 진행현황</label>
             <div class="sub-tabs" id="periodTabs" style="display:flex;gap:4px;">
-              <div class="stab active" data-period="week" style="padding:4px 11px;font-size:10.5px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;cursor:pointer;">주간</div>
+              <div class="stab active" data-period="day" style="padding:4px 11px;font-size:10.5px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;cursor:pointer;">일간</div>
               <div class="stab" data-period="month" style="padding:4px 11px;font-size:10.5px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;cursor:pointer;">월간</div>
             </div>
           </div>
@@ -485,7 +489,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.30 · 2026-12-28';
+const APP_VERSION = 'v2.31 · 2026-12-28';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 /* 여러 팀이 서로 다른 기기(태블릿/폰)로 동시에 입력할 때, 어느 팀이 입력했는지 구분해서 보여주기
    위한 설정입니다. 이 기기가 속한 팀은 기기별로 한 번만 지정해두면(localStorage) 계속 기억되고,
@@ -1793,9 +1797,11 @@ function renderDashboard(){
   document.getElementById('totalCount').textContent = total;
   document.getElementById('noneCount').textContent = none;
   document.getElementById('doneCount').textContent = done;
-  document.getElementById('totalCrossCount').textContent = crossingLayerTotal ? `(${totalCross}/${crossingLayerTotal})` : `(${totalCross})`;
-  document.getElementById('noneCrossCount').textContent = `(${noneCross})`;
-  document.getElementById('doneCrossCount').textContent = `(${doneCross})`;
+  // 괄호 안에 숫자만 넣으면 이게 받이 수인지 횡단하수거 수인지 헷갈리므로, "받이 N · 횡단 M" 처럼
+  // 글자로 명확히 구분해서 보여줍니다.
+  document.getElementById('totalCrossCount').textContent = `받이 ${total-totalCross} · 횡단 ${totalCross}${crossingLayerTotal ? '/'+crossingLayerTotal : ''}`;
+  document.getElementById('noneCrossCount').textContent = `받이 ${none-noneCross} · 횡단 ${noneCross}`;
+  document.getElementById('doneCrossCount').textContent = `받이 ${done-doneCross} · 횡단 ${doneCross}`;
   document.getElementById('totalCount2').textContent = total;
   document.getElementById('doneCount2').textContent = done;
   const pct = total ? Math.round(done/total*100) : 0;
@@ -2852,7 +2858,11 @@ function renderConditionStats(){
     </div>`;
   }).join('');
 }
-let statsPeriod = 'week';
+// 예전엔 "주간"이었는데, 주 단위로 묶으면 당일 작업량을 바로 확인하기 어려워서 "일간"(날짜별)으로
+// 바꿨습니다. 또한 조사 건수가 전부 완료 상태인 날짜만 모아서 보여주는 표이다 보니 "완료율"이
+// 사실상 항상 100%로 의미가 없어서 그 열은 없앴습니다. 대신 그 날 조사된 것이 받이인지
+// 횡단하수거인지 구분해서 보여줍니다.
+let statsPeriod = 'day';
 document.getElementById('periodTabs').addEventListener('click', (e)=>{
   const t = e.target.closest('.stab'); if(!t) return;
   statsPeriod = t.dataset.period;
@@ -2863,18 +2873,17 @@ function renderPeriodTable(){
   const wrap = document.getElementById('periodTableWrap');
   const all = state.order.map(id=>state.basins[id]).filter(Boolean).filter(b=>b.date);
   if(!all.length){ wrap.innerHTML = '<div class="empty-note" style="padding:14px 0;">조사일자가 입력된 빗물받이가 없습니다.</div>'; return; }
-  const keyFn = statsPeriod==='week'
-    ? (d)=>{ const dt=new Date(d); const onejan=new Date(dt.getFullYear(),0,1); const week=Math.ceil((((dt-onejan)/86400000)+onejan.getDay()+1)/7); return `${dt.getFullYear()}-W${String(week).padStart(2,'0')}`; }
-    : (d)=>d.slice(0,7);
+  const keyFn = statsPeriod==='day' ? (d)=>d.slice(0,10) : (d)=>d.slice(0,7);
   const groups = {};
   all.forEach(b=>{ const k = keyFn(b.date); (groups[k] = groups[k]||[]).push(b); });
-  const keys = Object.keys(groups).sort();
-  wrap.innerHTML = `<table class="data-table"><thead><tr><th>${statsPeriod==='week'?'주':'월'}</th><th>조사 건수</th><th>완료</th><th>완료율</th></tr></thead><tbody>${
+  const keys = Object.keys(groups).sort().reverse();
+  wrap.innerHTML = `<table class="data-table"><thead><tr><th>${statsPeriod==='day'?'날짜':'월'}</th><th>조사 건수(받이/횡단)</th><th>완료</th></tr></thead><tbody>${
     keys.map(k=>{
       const list = groups[k];
+      const crossList = list.filter(b=>b.basinType==='횡단하수거');
+      const basinCnt = list.length - crossList.length;
       const done = list.filter(b=>b.status==='완료').length;
-      const pct = Math.round(done/list.length*100);
-      return `<tr><td style="font-family:var(--mono);">${k}</td><td>${list.length}</td><td>${done}</td><td>${pct}%</td></tr>`;
+      return `<tr><td style="font-family:var(--mono);">${k}</td><td>${list.length} (${basinCnt}/${crossList.length})</td><td>${done}</td></tr>`;
     }).join('')
   }</tbody></table>`;
 }
@@ -2894,6 +2903,24 @@ function renderTypeStats(){
     </div>`;
   }).join('');
 }
+// 팀별로 지금까지 몇 건을 저장했는지(작업누계) 보여줍니다. 팀 표시는 "그 받이를 마지막으로
+// 저장한 팀"을 남기는 방식이라, 완벽한 "각 팀이 한 일의 합"은 아니지만(한 건을 여러 팀이
+// 나눠 만졌으면 마지막 팀 것으로만 집계), 현재 작업 분포를 가늠하기에는 충분합니다.
+function renderTeamStats(){
+  const wrap = document.getElementById('teamStatsWrap');
+  if(!wrap) return;
+  const all = state.order.map(id=>state.basins[id]).filter(Boolean);
+  const groups = EDIT_TEAMS.map(t=>({ t, list: all.filter(b=>b.editTeam===t) }));
+  const unassigned = all.filter(b=>!b.editTeam).length;
+  wrap.innerHTML = groups.map(({t,list})=>{
+    const totalCnt = list.length;
+    const doneCnt = list.filter(b=>b.status==='완료').length;
+    return `<div style="display:flex;align-items:center;justify-content:space-between;background:var(--panel-2);border:1px solid var(--border);border-radius:7px;padding:8px 10px;font-size:11.5px;">
+      <span style="font-weight:700;display:flex;align-items:center;gap:6px;"><i class="dot" style="background:${teamColor(t)};"></i>${t}팀</span>
+      <span style="color:var(--text-dim);">작업누계 <b style="color:var(--text);">${totalCnt}</b> · 완료 <b style="color:var(--st-done);">${doneCnt}</b></span>
+    </div>`;
+  }).join('') + `<div style="font-size:10px;color:var(--text-dim);text-align:right;margin-top:2px;">팀 미지정 ${unassigned}건</div>`;
+}
 function renderStatsModal(){
   const all = state.order.map(id=>state.basins[id]).filter(Boolean);
   const total = all.length;
@@ -2903,6 +2930,7 @@ function renderStatsModal(){
   document.getElementById('statsPct').textContent = total ? Math.round(done/total*100) : 0;
   renderTypeStats();
   renderConditionStats();
+  renderTeamStats();
   renderPeriodTable();
 }
 
