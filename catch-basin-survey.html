@@ -337,6 +337,20 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
           <button id="bulkTeamAssignBtn" style="width:100%;margin-top:4px;background:rgba(13,148,136,0.1);border:1px solid var(--accent);color:var(--accent);border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">🗺 현재 화면 범위에 일괄 팀 지정</button>
         </div>
         <div class="side-section" style="border-top:1px solid var(--border);">
+          <div style="font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:8px;">🎨 팀 색상 설정</div>
+          <div style="font-size:9.5px;color:var(--text-dim);margin-bottom:8px;">지도 마커 테두리·배지에 쓰이는 팀별 색입니다. 바꾸면 모든 기기에 공유됩니다.</div>
+          <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;" id="teamColorPickRow"></div>
+          <button id="teamColorSaveBtn" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:7px;padding:8px;font-size:11.5px;font-weight:700;cursor:pointer;">색상 저장</button>
+        </div>
+        <div class="side-section" style="border-top:1px solid var(--border);">
+          <div style="font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:8px;">🔒 관리자 PIN</div>
+          <div style="font-size:9.5px;color:var(--text-dim);margin-bottom:8px;">이 관리자 메뉴를 열 때 묻는 4자리 PIN입니다. 모든 기기에 공유됩니다. (초기값: 9999)</div>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="adminPinInput" maxlength="4" inputmode="numeric" placeholder="새 PIN (4자리 숫자)" style="flex:1;background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:6px 8px;border-radius:5px;font-size:11.5px;letter-spacing:2px;">
+            <button id="adminPinSaveBtn" style="background:var(--accent);color:#fff;border:none;border-radius:6px;padding:0 14px;font-size:12px;font-weight:700;cursor:pointer;">변경</button>
+          </div>
+        </div>
+        <div class="side-section" style="border-top:1px solid var(--border);">
           <div style="font-size:10.5px;color:var(--text-dim);line-height:1.5;">
             <b style="color:var(--text);">Firebase 공유 저장소</b>를 연결하면 여러 사람이 실시간으로 같은 데이터를 보고 편집할 수 있습니다. 코드 상단의 <span style="font-family:var(--mono);">FIREBASE_URL</span> 값을 채워 넣어주세요. 비워두면 이 브라우저(기기)에만 저장됩니다.
           </div>
@@ -422,9 +436,9 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
         <span><i class="dot" style="background:#4A90D9;"></i>CAD 선형</span>
         <span><i class="dot" style="background:#FB8C00;"></i>횡단하수거(클릭 등록)</span>
         <span class="legend-sep"></span>
-        <span><i class="dot" style="background:transparent;border:2px solid #42A5F5;"></i>A팀 입력(테두리)</span>
-        <span><i class="dot" style="background:transparent;border:2px solid #AB47BC;"></i>B팀 입력(테두리)</span>
-        <span><i class="dot" style="background:transparent;border:2px solid #26A69A;"></i>C팀 입력(테두리)</span>
+        <span><i class="dot" id="legendTeamA" style="background:transparent;border:2px solid #42A5F5;"></i>A팀 입력(테두리)</span>
+        <span><i class="dot" id="legendTeamB" style="background:transparent;border:2px solid #AB47BC;"></i>B팀 입력(테두리)</span>
+        <span><i class="dot" id="legendTeamC" style="background:transparent;border:2px solid #26A69A;"></i>C팀 입력(테두리)</span>
       </div>
     </div>
   </div>
@@ -471,7 +485,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.29 · 2026-12-28';
+const APP_VERSION = 'v2.30 · 2026-12-28';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 /* 여러 팀이 서로 다른 기기(태블릿/폰)로 동시에 입력할 때, 어느 팀이 입력했는지 구분해서 보여주기
    위한 설정입니다. 이 기기가 속한 팀은 기기별로 한 번만 지정해두면(localStorage) 계속 기억되고,
@@ -481,6 +495,9 @@ const EDIT_TEAM_COLORS = {'A':'#42A5F5','B':'#AB47BC','C':'#26A69A'};
 const DEVICE_TEAM_KEY = 'seoul-catch-basin-device-team';
 function getDeviceTeam(){ try{ const t = localStorage.getItem(DEVICE_TEAM_KEY) || ''; return EDIT_TEAMS.includes(t) ? t : ''; }catch(e){ return ''; } }
 function setDeviceTeam(t){ try{ if(t) localStorage.setItem(DEVICE_TEAM_KEY, t); else localStorage.removeItem(DEVICE_TEAM_KEY); }catch(e){} }
+// 관리자가 팀별 색을 바꿀 수 있도록, 실제 표시에 쓰는 색은 항상 이 함수를 통해서 가져옵니다
+// (state.teamColors에 관리자가 지정한 값이 있으면 그걸, 없으면 기본값을 씁니다).
+function teamColor(t){ return (state.teamColors && state.teamColors[t]) || EDIT_TEAM_COLORS[t] || '#fff'; }
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
    예: 'https://your-project-id-default-rtdb.asia-southeast1.firebasedatabase.app'
@@ -668,6 +685,9 @@ function ensureStateDefaults(){
   if(typeof state.cad.mergeTol !== 'number') state.cad.mergeTol = 1.0;
   normalizeCadLayerNames();
   ensureCadLayerStyles();
+  if(!state.teamColors) state.teamColors = {};
+  EDIT_TEAMS.forEach(t=>{ if(!state.teamColors[t]) state.teamColors[t] = EDIT_TEAM_COLORS[t]; });
+  if(!state.adminPin) state.adminPin = '9999';
   Object.keys(state.basins).forEach(id=> ensureBasinShape(state.basins[id]));
 }
 function getConditions(b){ return Array.isArray(b.conditions) ? b.conditions : []; }
@@ -812,6 +832,18 @@ async function saveCad(){
 async function saveInspectors(){
   persistLocal();
   const ok = await putToFirebase('basinSurvey/inspectors', state.inspectors);
+  afterSave(ok);
+}
+// 팀별 색상 설정만 저장합니다 (관리자가 바꾼 색은 모든 기기에 공유됩니다).
+async function saveTeamColors(){
+  persistLocal();
+  const ok = await putToFirebase('basinSurvey/teamColors', state.teamColors);
+  afterSave(ok);
+}
+// 관리자 PIN만 저장합니다.
+async function saveAdminPin(){
+  persistLocal();
+  const ok = await putToFirebase('basinSurvey/adminPin', state.adminPin);
   afterSave(ok);
 }
 // state 전체를 통째로 덮어씁니다. 이제는 아주 드문 상황(예: 맨 처음 샘플 데이터 저장)에만 쓰고,
@@ -1635,6 +1667,35 @@ document.getElementById('bulkTeamAssignBtn').addEventListener('click', async ()=
   showToast(`${matches.length}개 받이에 '${team}팀' 지정 완료`);
 });
 
+/* ---------- 팀 색상 / 관리자 PIN 설정 ---------- */
+function renderTeamColorPickRow(){
+  const row = document.getElementById('teamColorPickRow');
+  if(!row) return;
+  row.innerHTML = EDIT_TEAMS.map(t=>`
+    <div style="display:flex;flex-direction:column;align-items:center;gap:4px;">
+      <input type="color" id="teamColorPick${t}" value="${teamColor(t)}" style="width:42px;height:32px;border:none;background:none;padding:0;cursor:pointer;">
+      <span style="font-size:10px;color:var(--text-dim);font-weight:700;">${t}팀</span>
+    </div>`).join('');
+}
+document.getElementById('teamColorSaveBtn').addEventListener('click', async ()=>{
+  EDIT_TEAMS.forEach(t=>{
+    const picker = document.getElementById('teamColorPick'+t);
+    if(picker) state.teamColors[t] = picker.value;
+  });
+  await saveTeamColors();
+  updateTeamColorUI();
+  renderAll(); // 지도 마커 테두리 색에 즉시 반영
+  showToast('팀 색상이 저장되었습니다');
+});
+document.getElementById('adminPinSaveBtn').addEventListener('click', async ()=>{
+  const v = document.getElementById('adminPinInput').value.trim();
+  if(!/^\d{4}$/.test(v)){ showToast('PIN은 숫자 4자리로 입력해주세요'); return; }
+  state.adminPin = v;
+  await saveAdminPin();
+  document.getElementById('adminPinInput').value = '';
+  showToast('관리자 PIN이 변경되었습니다. 다음에 관리자 메뉴를 열 때부터 적용됩니다.');
+});
+
 /* ---------- 메뉴 모달(관리자/검색/현황/통계) ---------- */
 let activeMenu = null;
 const MENU_TITLES = {admin:'⚙ 관리자', search:'🔍 검색', status:'📊 현황', stats:'📈 통계'};
@@ -1650,8 +1711,17 @@ function closeMenuModal(){
   if(usi && usi.value){ usi.value=''; renderUnifiedSearch(); }
   activeMenu = null;
 }
+// 관리자 메뉴는 PIN을 한 번 맞게 입력해야 열립니다. 새로고침하면 다시 물어보지만, 같은 화면을
+// 쓰는 동안(새로고침 전까지)은 다시 묻지 않습니다.
+let adminUnlocked = false;
 function showMenu(name){
   if(activeMenu===name){ closeMenuModal(); return; }
+  if(name==='admin' && !adminUnlocked){
+    const pin = prompt('관리자 PIN을 입력하세요 (4자리)');
+    if(pin===null) return; // 취소
+    if(pin !== (state.adminPin || '9999')){ showToast('PIN이 올바르지 않습니다'); return; }
+    adminUnlocked = true;
+  }
   activeMenu = name;
   openMenuModal();
   document.getElementById('menuModalTitle').textContent = MENU_TITLES[name] || '';
@@ -1811,7 +1881,7 @@ function renderList(){
       ? (getConditions(b).length ? formatConditions(b) : '')
       : (b.crossingNote ? b.crossingNote.slice(0,30) : '');
     return `<div class="mh-card" data-id="${id}">
-      <span class="mh-id">${id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}${b.needsSurvey ? '<span class="survey-badge">📐 측량대기</span>' : ''}${b.editTeam ? `<span class="team-badge" style="background:${EDIT_TEAM_COLORS[b.editTeam]};">${b.editTeam}</span>` : ''}</span>
+      <span class="mh-id">${id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}${b.needsSurvey ? '<span class="survey-badge">📐 측량대기</span>' : ''}${b.editTeam ? `<span class="team-badge" style="background:${teamColor(b.editTeam)};">${b.editTeam}</span>` : ''}</span>
       <div class="mh-status-row"><span class="dot" style="background:${info.color}"></span>${b.status}${summary ? ' · '+summary : ''}</div>
     </div>`;
   }).join('');
@@ -1963,7 +2033,7 @@ function renderDetail(){
   panel.innerHTML = `
     <div class="d-header">
       <div style="flex:1;min-width:0;">
-        <div class="d-title">${b.id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}${b.needsSurvey ? '<span class="survey-badge">📐 측량대기</span>' : ''}${b.editTeam ? `<span class="team-badge" style="background:${EDIT_TEAM_COLORS[b.editTeam]};">${b.editTeam}팀 입력</span>` : ''}</div>
+        <div class="d-title">${b.id}${!isNormal ? '<span class="type-badge">횡단하수거</span>' : ''}${b.needsSurvey ? '<span class="survey-badge">📐 측량대기</span>' : ''}${b.editTeam ? `<span class="team-badge" style="background:${teamColor(b.editTeam)};">${b.editTeam}팀 입력</span>` : ''}</div>
         <div class="d-coords">X ${fmtCoord(b.x)}　Y ${fmtCoord(b.y)}　Z ${fmtCoord(b.z)}</div>
       </div>
       <button class="detail-close-btn" id="detailCloseBtn" title="닫기">✕</button>
@@ -2417,13 +2487,23 @@ let teamControlBtnRef = null;
 function updateTeamControlBtn(btn){
   if(!btn) return;
   const t = getDeviceTeam();
-  btn.style.background = t ? EDIT_TEAM_COLORS[t] : '#5B6B7C';
+  btn.style.background = t ? teamColor(t) : '#5B6B7C';
   btn.style.color = '#fff';
   btn.style.fontWeight = '900';
   btn.style.fontSize = '12px';
   btn.textContent = t || '팀';
 }
 function updateTeamControlUI(){ updateTeamControlBtn(teamControlBtnRef); }
+// 범례의 A/B/C 팀 색 표시와, 관리자 메뉴의 색상 선택기 값을 현재 state.teamColors에 맞게 갱신합니다.
+function updateTeamColorUI(){
+  EDIT_TEAMS.forEach(t=>{
+    const dot = document.getElementById('legendTeam'+t);
+    if(dot) dot.style.borderColor = teamColor(t);
+    const picker = document.getElementById('teamColorPick'+t);
+    if(picker) picker.value = teamColor(t);
+  });
+  updateTeamControlUI();
+}
 function promptDeviceTeam(){
   const cur = getDeviceTeam();
   const input = prompt(`이 기기(태블릿/폰)가 속한 팀을 입력하세요.\n사용 가능: ${EDIT_TEAMS.join(' / ')} (비워두고 확인을 누르면 팀 표시 해제)`, cur);
@@ -2554,7 +2634,7 @@ let lastActiveSet = new Set(); // 가장 최근 renderMap()에서 쓰인 "필터
 // 눈에 잘 안 띄어서 "추가했는데 심볼이 안 보인다"는 문제가 있었습니다. 그래서 측량대기 지점만
 // 모양 자체가 다른(핀 모양 + "!" 표시) 훨씬 큰 전용 아이콘으로 표시해, 한눈에 구분되게 합니다.
 function createPendingIcon(editTeam){
-  const borderColor = editTeam && EDIT_TEAM_COLORS[editTeam] ? EDIT_TEAM_COLORS[editTeam] : '#fff';
+  const borderColor = editTeam ? teamColor(editTeam) : '#fff';
   return L.divIcon({
     className: 'pending-marker-icon',
     html: `<div class="pending-pin" style="border-color:${borderColor};"><span>!</span></div>`,
@@ -2569,11 +2649,13 @@ function markerStyleFor(id, b, activeSet){
   const isSelected = id === selectedId;
   // 테두리 색으로 "어느 팀이 마지막으로 입력했는지"를 함께 보여줍니다(채우기 색은 그대로
   // 완료/미착수·조건 색으로 유지). 팀 지정이 없는 받이는 기존처럼 흰 테두리입니다.
-  const teamColor = b.editTeam && EDIT_TEAM_COLORS[b.editTeam] ? EDIT_TEAM_COLORS[b.editTeam] : '#fff';
-  const sig = info.color+'|'+(dim?'dim':'full')+'|'+(info.opacity)+'|'+(pending?'pending':'ok')+'|'+(isSelected?'sel':'')+'|'+(b.editTeam||'');
+  const borderColor = b.editTeam ? teamColor(b.editTeam) : '#fff';
+  // sig에 실제 색상값을 포함시켜서, 관리자가 팀 색을 바꾸면(팀 글자는 그대로라도) 모든 마커가
+  // 다시 그려지도록 합니다.
+  const sig = info.color+'|'+(dim?'dim':'full')+'|'+(info.opacity)+'|'+(pending?'pending':'ok')+'|'+(isSelected?'sel':'')+'|'+(b.editTeam||'')+'|'+borderColor;
   const style = {
     fillColor: info.color, fillOpacity: dim ? 0.15 : info.opacity, opacity: dim ? 0.25 : 1,
-    color: isSelected ? '#FFD54F' : teamColor,
+    color: isSelected ? '#FFD54F' : borderColor,
     dashArray: null,
     weight: isSelected ? 4 : (b.editTeam ? 3 : 2),
     radius: isSelected ? 10 : 7
@@ -2589,7 +2671,7 @@ function applyMarkerVisual(entry, visual){
     if(pin){
       pin.classList.toggle('dim', visual.dim);
       pin.classList.toggle('sel', visual.isSelected);
-      pin.style.borderColor = (visual.editTeam && EDIT_TEAM_COLORS[visual.editTeam]) ? EDIT_TEAM_COLORS[visual.editTeam] : '#fff';
+      pin.style.borderColor = visual.editTeam ? teamColor(visual.editTeam) : '#fff';
     }
   }else{
     entry.marker.setStyle(visual.style);
@@ -2852,6 +2934,8 @@ let lastCadSig = null;
   renderDxfLayerList();
   updateDxfStatusHint();
   syncCadMergeTolUI();
+  renderTeamColorPickRow();
+  updateTeamColorUI();
   renderAll();
   setInterval(async ()=>{
     const active = document.activeElement;
@@ -2872,7 +2956,7 @@ let lastCadSig = null;
         firebaseHealthy = true; updateSyncBadge();
         const remote = await res.json();
         if(remote){
-          state = remote; ensureStateDefaults(); renderAll();
+          state = remote; ensureStateDefaults(); updateTeamColorUI(); renderAll();
           const sig = cadSignature();
           if(sig !== lastCadSig){
             lastCadSig = sig;
