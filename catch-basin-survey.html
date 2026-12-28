@@ -145,6 +145,12 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .detail-modal.is-done{background:#0E2A1C;border-top-color:var(--st-done);}
 .detail-modal.open{display:flex;flex-direction:column;}
 .detail-panel{padding:16px;overflow-y:auto;flex:1;min-height:0;}
+/* 저장 버튼은 속성 입력창을 스크롤해도 항상 눌러야 할 때 바로 보이도록, 스크롤되는 영역 밖에
+   고정된 하단 바로 따로 둡니다(스크롤 가능한 .detail-panel과는 별개의 형제 요소). */
+.detail-save-bar{flex-shrink:0;padding:10px 16px 14px;border-top:1px solid var(--border);display:none;}
+.detail-save-bar.show{display:block;}
+#detailSaveBtn{width:100%;background:var(--st-done);border:1px solid var(--st-done);color:#fff;border-radius:7px;padding:12px;font-size:13.5px;font-weight:800;cursor:pointer;}
+#detailDirtyHint{font-size:10.5px;color:#FFD54F;margin-top:6px;text-align:center;}
 .d-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:14px;gap:8px;}
 .d-title{font-family:var(--mono);font-weight:800;font-size:15px;}
 .d-coords{font-family:var(--mono);font-size:10.5px;color:var(--text-dim);margin-top:3px;}
@@ -393,6 +399,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <div class="detail-backdrop" id="detailBackdrop"></div>
 <div class="detail-modal" id="detailModal">
   <div class="detail-panel" id="detailPanel"></div>
+  <div class="detail-save-bar" id="detailSaveBar"></div>
 </div>
 
 <div class="add-backdrop" id="addBackdrop"></div>
@@ -430,7 +437,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.21 · 2026-12-23';
+const APP_VERSION = 'v2.23 · 2026-12-28';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -1658,9 +1665,22 @@ function renderList(){
 
 /* ---------- 상세 패널 ---------- */
 let selectedId = null;
+// 상세 패널에서 자동저장을 쓰지 않고, 입력 중인 변경사항은 "저장" 버튼을 눌러야만 실제로
+// 저장(Firebase/로컬)됩니다. 입력칸마다 저장을 보내다 보니, 빠르게 다른 받이로 넘어가며 입력할 때
+// 앞서 보낸 저장 요청이 나중에 도착해서 방금 "완료"로 입력한 받이의 내용을 옛날 값으로 덮어써버리는
+// 문제가 있었습니다(전체 state를 통째로 덮어쓰는 방식이라, 여러 저장 요청이 겹치면 늦게 "도착"한
+// 쪽이 이기는 게 아니라 늦게 "도착한 요청"이 이겨버림). 받이 하나당 저장을 한 번만 보내면 이 문제가
+// 크게 줄어듭니다.
+let detailDirty = false;
 function openDetailModal(){
   document.getElementById('detailModal').classList.add('open');
   document.getElementById('detailBackdrop').classList.add('open');
+}
+// 저장 버튼을 누르지 않은 변경사항이 있는 채로 닫거나 다른 받이로 넘어가려 하면 한 번 확인합니다.
+// (내부적으로 삭제/속성삭제 등 이미 확인을 받은 흐름에서 부르는 closeDetailModal()은 이 확인을 거치지 않습니다.)
+function confirmDiscardIfDirty(){
+  if(!detailDirty) return true;
+  return confirm('저장하지 않은 변경사항이 있습니다. 저장하지 않고 닫을까요?\n("저장" 버튼을 누르면 자동으로 완료 처리되어 저장됩니다.)');
 }
 function closeDetailModal(){
   document.getElementById('detailModal').classList.remove('open');
@@ -1675,6 +1695,8 @@ function closeDetailModal(){
 }
 function selectBasin(id){
   const prevId = selectedId;
+  if(prevId && prevId !== id && !confirmDiscardIfDirty()) return;
+  detailDirty = false;
   selectedId = id;
   closeMenuModal();
   renderDetail();
@@ -1770,7 +1792,8 @@ function optionFieldHtml(id, options, cur, label, placeholder, disabled){
 }
 function renderDetail(){
   const panel = document.getElementById('detailPanel');
-  if(!selectedId || !state.basins[selectedId]){ panel.innerHTML=''; return; }
+  const saveBar = document.getElementById('detailSaveBar');
+  if(!selectedId || !state.basins[selectedId]){ panel.innerHTML=''; if(saveBar){ saveBar.innerHTML=''; saveBar.classList.remove('show'); } return; }
   const b = ensureBasinShape(state.basins[selectedId]);
   const inspectorOptions = ()=>{
     const list = state.inspectors || [];
@@ -1890,14 +1913,40 @@ function renderDetail(){
       <button id="detailDeleteBtn" title="위치(도형)와 조사 데이터를 모두 영구 삭제합니다" style="flex:1;background:rgba(211,47,47,0.14);border:1.5px solid var(--st-bad);color:var(--st-bad);border-radius:7px;padding:10px;font-size:12.5px;font-weight:800;cursor:pointer;">🗑 도형삭제</button>
     </div>
   `;
-  document.getElementById('detailCloseBtn').addEventListener('click', closeDetailModal);
-  document.getElementById('detailBottomClose').addEventListener('click', closeDetailModal);
+  document.getElementById('detailCloseBtn').addEventListener('click', ()=>{ if(confirmDiscardIfDirty()) closeDetailModal(); });
+  document.getElementById('detailBottomClose').addEventListener('click', ()=>{ if(confirmDiscardIfDirty()) closeDetailModal(); });
   document.getElementById('detailResetBtn').addEventListener('click', ()=>resetBasinAttributes(b.id));
   document.getElementById('detailDeleteBtn').addEventListener('click', ()=>deleteBasin(b.id));
   document.getElementById('detailMoveBtn').addEventListener('click', ()=>startMoveMode(b.id));
+  // 저장 버튼은 속성 입력 영역(스크롤되는 부분) 밖, 모달 하단에 고정된 별도 바에 그립니다.
+  // 그래서 입력창을 아무리 아래로 스크롤해도 저장 버튼은 항상 같은 자리에 보입니다.
+  if(saveBar){
+    saveBar.classList.add('show');
+    saveBar.innerHTML = `
+      <button id="detailSaveBtn">💾 저장 (완료 처리)</button>
+      <div id="detailDirtyHint" style="display:${detailDirty?'block':'none'};">⚠ 저장하지 않은 변경사항이 있습니다 — 위 저장 버튼을 눌러야 반영됩니다</div>
+    `;
+    document.getElementById('detailSaveBtn').addEventListener('click', ()=>{
+      b.status = '완료';
+      detailDirty = false;
+      renderDetail(); renderAll(); flashLabel(b.id);
+      saveState().then(()=>showToast('저장되었습니다 (완료 처리)'));
+    });
+  }
+  // 아래 입력 항목들은 더 이상 입력할 때마다 자동으로 저장하지 않습니다(각주 참고). 대신 변경 중임을
+  // 표시(⚠ 저장되지 않음)만 하고, 상단의 "저장" 버튼을 눌러야 한 번에 저장되면서 완료 처리됩니다.
+  function markDirty(){
+    detailDirty = true;
+    const hint = document.getElementById('detailDirtyHint');
+    if(hint) hint.style.display = 'block';
+  }
+  // 상태(미착수/완료) 버튼만은 예외적으로 누르는 즉시 저장합니다. 그래야 "저장" 버튼이 항상 완료로
+  // 바꾸더라도, 실수로 완료 처리된 것을 미착수로 되돌리는 경로가 남아있습니다. 클릭 빈도가 낮아
+  // (키 입력처럼 연속적이지 않음) 여러 건이 겹쳐 순서가 뒤바뀌는 문제가 생기지 않습니다.
   panel.querySelectorAll('.status-seg button[data-s]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       b.status = btn.dataset.s;
+      detailDirty = false;
       renderDetail(); renderAll(); flashLabel(b.id);
       saveState().then(()=>showToast('저장됨'));
     });
@@ -1905,15 +1954,15 @@ function renderDetail(){
   panel.querySelectorAll('.type-seg').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       b.basinType = btn.dataset.t;
+      markDirty();
       renderDetail(); renderAll(); flashLabel(b.id);
-      saveState().then(()=>showToast('저장됨'));
     });
   });
   panel.querySelectorAll('[data-survey]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       b.needsSurvey = btn.dataset.survey==='pending';
+      markDirty();
       renderDetail(); renderAll(); flashLabel(b.id);
-      saveState().then(()=>showToast('저장됨'));
     });
   });
   panel.querySelectorAll('[data-cond]').forEach(chk=>{
@@ -1927,17 +1976,17 @@ function renderDetail(){
         b.pipeMaterial.option = 'HP'; b.pipeMaterial.other = '';
         b.pipeDiameter.option = 'Ø300'; b.pipeDiameter.other = '';
       }
+      markDirty();
       renderDetail(); renderAll(); flashLabel(b.id);
-      saveState().then(()=>showToast('저장됨'));
     });
   });
   const condNote = document.getElementById('f-condnote');
-  if(condNote) condNote.addEventListener('input', (e)=>{ b.conditionNote = e.target.value; flashLabel(b.id); saveState(); });
-  document.getElementById('f-inspector').addEventListener('change', (e)=>{ b.inspector = e.target.value; flashLabel(b.id); saveState().then(()=>showToast('저장됨')); });
-  document.getElementById('f-date').addEventListener('change', (e)=>{ b.date = e.target.value; flashLabel(b.id); saveState().then(()=>{ showToast('저장됨'); renderStatsModal(); }); });
-  document.getElementById('f-note').addEventListener('input', (e)=>{ b.note = e.target.value; flashLabel(b.id); saveState(); });
+  if(condNote) condNote.addEventListener('input', (e)=>{ b.conditionNote = e.target.value; flashLabel(b.id); markDirty(); });
+  document.getElementById('f-inspector').addEventListener('change', (e)=>{ b.inspector = e.target.value; flashLabel(b.id); markDirty(); });
+  document.getElementById('f-date').addEventListener('change', (e)=>{ b.date = e.target.value; flashLabel(b.id); markDirty(); });
+  document.getElementById('f-note').addEventListener('input', (e)=>{ b.note = e.target.value; flashLabel(b.id); markDirty(); });
   const crossing = document.getElementById('f-crossing');
-  if(crossing) crossing.addEventListener('input', (e)=>{ b.crossingNote = e.target.value; flashLabel(b.id); saveState(); });
+  if(crossing) crossing.addEventListener('input', (e)=>{ b.crossingNote = e.target.value; flashLabel(b.id); markDirty(); });
 
   function updateLabels(){
     const lidEl = document.getElementById('lidLabelText');
@@ -1956,10 +2005,10 @@ function renderDetail(){
       target.sizeOption = e.target.value;
       other.style.display = target.sizeOption==='기타' ? 'block' : 'none';
       updateLabels();
-      saveState().then(()=>{ showToast('저장됨'); renderList(); renderCenter(); });
+      markDirty();
       if(target.sizeOption==='기타') other.focus();
     });
-    other.addEventListener('input', (e)=>{ target.sizeOther = e.target.value; updateLabels(); saveState(); });
+    other.addEventListener('input', (e)=>{ target.sizeOther = e.target.value; updateLabels(); markDirty(); });
   }
   function wireOption(id, target, optKey, otherKey){
     optKey = optKey || 'option'; otherKey = otherKey || 'other';
@@ -1970,22 +2019,22 @@ function renderDetail(){
       target[optKey] = e.target.value;
       other.style.display = target[optKey]==='기타' ? 'block' : 'none';
       updateLabels();
-      saveState().then(()=>showToast('저장됨'));
+      markDirty();
       if(target[optKey]==='기타') other.focus();
     });
-    other.addEventListener('input', (e)=>{ target[otherKey] = e.target.value; updateLabels(); saveState(); });
+    other.addEventListener('input', (e)=>{ target[otherKey] = e.target.value; updateLabels(); markDirty(); });
   }
   if(isNormal){
     wireOption('lid-material', b.lid, 'materialOption', 'materialOther');
     const lidCount = document.getElementById('lid-count');
-    if(lidCount) lidCount.addEventListener('input', (e)=>{ b.lid.count = e.target.value; saveState(); });
+    if(lidCount) lidCount.addEventListener('input', (e)=>{ b.lid.count = e.target.value; markDirty(); });
     wireSize('lid', b.lid);
 
     wireOption('chamber-material', b.chamber, 'materialOption', 'materialOther');
     const chamberCount = document.getElementById('chamber-count');
-    if(chamberCount) chamberCount.addEventListener('input', (e)=>{ b.chamber.count = e.target.value; saveState(); });
+    if(chamberCount) chamberCount.addEventListener('input', (e)=>{ b.chamber.count = e.target.value; markDirty(); });
     const chamberDepth = document.getElementById('chamber-depth');
-    if(chamberDepth) chamberDepth.addEventListener('input', (e)=>{ b.chamber.depth = e.target.value; updateLabels(); saveState(); });
+    if(chamberDepth) chamberDepth.addEventListener('input', (e)=>{ b.chamber.depth = e.target.value; updateLabels(); markDirty(); });
     wireSize('chamber', b.chamber);
 
     wireOption('pipe-material', b.pipeMaterial);
@@ -1997,14 +2046,14 @@ function renderDetail(){
       b.photoTeam = btn.dataset.team;
       panel.querySelectorAll('.team-seg').forEach(x=>x.classList.toggle('active', x===btn));
       updateLabels();
-      saveState().then(()=>showToast('저장됨'));
+      markDirty();
     });
   });
   const photoFile = document.getElementById('f-photofile');
-  if(photoFile) photoFile.addEventListener('input', (e)=>{ b.photoFile = e.target.value; updateLabels(); saveState(); });
+  if(photoFile) photoFile.addEventListener('input', (e)=>{ b.photoFile = e.target.value; updateLabels(); markDirty(); });
   updateLockBanner();
 }
-document.getElementById('detailBackdrop').addEventListener('click', closeDetailModal);
+document.getElementById('detailBackdrop').addEventListener('click', ()=>{ if(confirmDiscardIfDirty()) closeDetailModal(); });
 
 /* ---------- 지도 위 클릭으로 위치 지정(추가/이동) ---------- */
 let moveModeId = null;
