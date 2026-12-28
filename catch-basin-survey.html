@@ -437,7 +437,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.24 · 2026-12-28';
+const APP_VERSION = 'v2.25 · 2026-12-28';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -503,7 +503,7 @@ const CHAMBER_SIZE_PRESETS = {'1':'0.3X0.4','2':'0.3X0.9'};
 const LID_MATERIALS = ['SG','콘크리트','플라스틱'];
 const CHAMBER_MATERIALS = ['콘크리트','플라스틱'];
 const MATERIAL_ABBREV = {'SG':'SG','콘크리트':'콘','플라스틱':'플'};
-const PIPE_MATERIALS = ['PVCDC','HP','PVC'];
+const PIPE_MATERIALS = ['PVCDC','HP','PVC','PE'];
 const PIPE_DIAMETERS = ['Ø100','Ø150','Ø200','Ø250','Ø300'];
 const PHOTO_TEAMS = ['A','B','C'];
 function lidMaterialText(b){ return b.lid.materialOption==='기타' ? (b.lid.materialOther||'') : (b.lid.materialOption||''); }
