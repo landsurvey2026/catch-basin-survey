@@ -172,6 +172,13 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 .survey-badge{display:inline-block;background:rgba(229,57,53,0.15);color:#E53935;border:1px solid #E53935;border-radius:5px;padding:1px 6px;font-size:9.5px;font-weight:700;margin-left:6px;vertical-align:middle;}
 .status-seg button.survey-seg.active{background:#E53935;color:#fff;border-color:#E53935;}
 .status-seg button.survey-seg.done-active{background:var(--st-done);color:#fff;border-color:var(--st-done);}
+/* 측량대기(새로 추가된, 정밀측량 전) 지점 전용 마커 — 일반 받이의 작은 점과는 다른 모양(핀+느낌표)으로
+   눈에 띄게 표시합니다. */
+.pending-pin{width:24px;height:24px;border-radius:50%;background:#E53935;border:3px solid #fff;box-shadow:0 2px 7px rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;transition:opacity .15s, transform .15s;animation:pendingPulse 1.6s ease-in-out infinite;}
+.pending-pin span{color:#fff;font-weight:900;font-size:14px;line-height:1;}
+.pending-pin.dim{opacity:0.35;animation:none;}
+.pending-pin.sel{outline:3px solid #FFD54F;outline-offset:2px;transform:scale(1.15);animation:none;}
+@keyframes pendingPulse{0%,100%{box-shadow:0 2px 7px rgba(229,57,53,0.5);}50%{box-shadow:0 2px 14px rgba(229,57,53,0.95);}}
 .lock-banner{background:rgba(229,57,53,0.14);border:1px solid #E53935;color:#FF8A80;border-radius:8px;padding:8px 10px;font-size:11.5px;font-weight:700;margin-bottom:12px;animation:lockPulse 1.6s ease-in-out infinite;}
 @keyframes lockPulse{0%,100%{opacity:1;}50%{opacity:0.55;}}
 .auto-label-box{background:var(--panel-2);border:1px solid var(--border);border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;}
@@ -385,9 +392,11 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
         <span><i class="dot" style="background:#FB8C00"></i>퇴적물·막힘</span>
         <span><i class="dot" style="background:#8E24AA"></i>악취</span>
         <span><i class="dot" style="background:#3949AB"></i>직하</span>
+        <span><i class="dot" style="background:#6D4C41"></i>매몰</span>
+        <span><i class="dot" style="background:#546E7A"></i>개폐불가</span>
         <span><i class="dot" style="background:#FBC02D"></i>기타</span>
         <span class="legend-sep"></span>
-        <span><i class="dot" style="background:transparent;border:1.5px dashed #E53935;"></i>측량대기</span>
+        <span><i class="dot" style="background:#E53935;border:2px solid #fff;"></i>측량대기(핀 모양)</span>
         <span class="legend-sep"></span>
         <span><i class="dot" style="background:#4A90D9;"></i>CAD 선형</span>
         <span><i class="dot" style="background:#FB8C00;"></i>횡단하수거(클릭 등록)</span>
@@ -437,7 +446,7 @@ header{background:#0C5048;background:linear-gradient(135deg,#0C5048,#0D9488);pad
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
-const APP_VERSION = 'v2.26 · 2026-12-28';
+const APP_VERSION = 'v2.27 · 2026-12-28';
 const STORAGE_KEY = 'seoul-catch-basin-survey-data';
 
 /* 여러 사람이 실시간으로 데이터를 공유하려면 아래에 Firebase Realtime Database 주소를 넣으세요.
@@ -491,18 +500,18 @@ function escapeHtml(s){
 }
 
 const STATUS_HEX = {'미착수':'#263238','완료':'#00C853'};
-const CONDITION_ORDER = ['뚜껑파손','퇴적물막힘','악취','직하','기타'];
-const CONDITION_LABELS = {'뚜껑파손':'뚜껑(그레이팅) 파손','퇴적물막힘':'퇴적물·막힘','악취':'악취','직하':'직하','기타':'기타'};
-const CONDITION_COLORS = {'뚜껑파손':'#E53935','퇴적물막힘':'#FB8C00','악취':'#8E24AA','직하':'#3949AB','기타':'#FBC02D'};
-const COLOR_PRIORITY = ['뚜껑파손','퇴적물막힘','악취','직하','기타'];
+const CONDITION_ORDER = ['뚜껑파손','퇴적물막힘','악취','직하','매몰','개폐불가','기타'];
+const CONDITION_LABELS = {'뚜껑파손':'뚜껑(그레이팅) 파손','퇴적물막힘':'퇴적물·막힘','악취':'악취','직하':'직하','매몰':'매몰','개폐불가':'개폐불가','기타':'기타'};
+const CONDITION_COLORS = {'뚜껑파손':'#E53935','퇴적물막힘':'#FB8C00','악취':'#8E24AA','직하':'#3949AB','매몰':'#6D4C41','개폐불가':'#546E7A','기타':'#FBC02D'};
+const COLOR_PRIORITY = ['뚜껑파손','퇴적물막힘','악취','직하','매몰','개폐불가','기타'];
 
 /* ---------- 받이종류 / 조사항목(뚜껑·변실·관정보) ---------- */
 const BASIN_TYPES = ['일반받이','횡단하수거'];
 const LID_SIZE_PRESETS = {'1':'0.4X0.5','2':'0.4X1.0'};
 const CHAMBER_SIZE_PRESETS = {'1':'0.3X0.4','2':'0.3X0.9'};
-const LID_MATERIALS = ['SG','콘크리트','플라스틱'];
+const LID_MATERIALS = ['SG','콘크리트','플라스틱','철판','주철','압연강재'];
 const CHAMBER_MATERIALS = ['콘크리트','플라스틱'];
-const MATERIAL_ABBREV = {'SG':'SG','콘크리트':'콘','플라스틱':'플'};
+const MATERIAL_ABBREV = {'SG':'SG','콘크리트':'콘','플라스틱':'플','철판':'철판','주철':'주철','압연강재':'압연'};
 const PIPE_MATERIALS = ['PVCDC','HP','PVC','PE'];
 const PIPE_DIAMETERS = ['Ø100','Ø150','Ø200','Ø250','Ø300'];
 const PHOTO_TEAMS = ['A','B','C'];
@@ -692,14 +701,23 @@ async function loadState(){
 // Firebase 안에서도 서로 다른 하위 경로에 각각 따로 저장합니다. 그러면 기기 A가 받이 '123'을
 // 저장하고 기기 B가 받이 '456'을 저장해도, 서로 다른 경로라 절대 서로를 덮어쓰지 않습니다.
 let lastSaveAt = 0;
+// 저장 요청이 서버로 전송 중인 동안(응답이 아직 안 왔을 때)에는 15초마다 도는 공유 동기화가
+// 절대 전체 상태를 덮어쓰지 않도록 막는 카운터입니다. detailDirty만으로는, "상태 버튼을 누른
+// 직후부터 저장이 실제로 끝나기 전까지"의 아주 짧은 순간은 막지 못했습니다(그 버튼은 누르자마자
+// detailDirty를 꺼버리기 때문). 그 틈에 동기화가 끼어들면 방금 누른 변경이 화면에서 잠깐이지만
+// 옛 값으로 되돌아가 보일 수 있었습니다. pendingSaves는 "저장 함수가 실행 중"인 동안을 전부
+// 덮기 때문에 이 틈도 막아줍니다.
+let pendingSaves = 0;
 function persistLocal(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){} }
 async function putToFirebase(subPath, value){
-  if(!useFirebase()) return true;
+  pendingSaves++;
   try{
+    if(!useFirebase()) return true;
     const res = await fetch(fbEndpoint(subPath), { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(value===undefined?null:value) });
     if(!res.ok){ firebaseHealthy = false; return false; }
     firebaseHealthy = true; return true;
   }catch(e){ firebaseHealthy = false; return false; }
+  finally{ pendingSaves--; }
 }
 function afterSave(ok){
   lastSaveAt = Date.now();
@@ -1837,6 +1855,7 @@ function sizeFieldHtml(prefix, presets, cur, label){
       <label>${label} 규격</label>
       <select id="${prefix}-sizeopt">
         ${opts}
+        <option value="조사불가" ${cur.sizeOption==='조사불가'?'selected':''}>조사불가</option>
         <option value="기타" ${cur.sizeOption==='기타'?'selected':''}>기타(직접입력)</option>
       </select>
       <input type="text" id="${prefix}-sizeother" value="${cur.sizeOther||''}" placeholder="예: 0.5×0.6" style="margin-top:6px;display:${cur.sizeOption==='기타'?'block':'none'};">
@@ -1848,7 +1867,7 @@ function optionFieldHtml(id, options, cur, label, placeholder, disabled){
   return `
     <div class="field">
       <label>${label}</label>
-      <select id="${id}-opt" ${dis}>${opts}<option value="기타" ${cur.option==='기타'?'selected':''}>기타(직접입력)</option></select>
+      <select id="${id}-opt" ${dis}>${opts}<option value="조사불가" ${cur.option==='조사불가'?'selected':''}>조사불가</option><option value="기타" ${cur.option==='기타'?'selected':''}>기타(직접입력)</option></select>
       <input type="text" id="${id}-other" value="${cur.other||''}" placeholder="${placeholder}" ${dis} style="margin-top:6px;display:${cur.option==='기타'?'block':'none'};">
     </div>`;
 }
@@ -2417,9 +2436,20 @@ document.getElementById('basemapToggle').addEventListener('click', (e)=>{
   const b = e.target.closest('button'); if(!b) return; setBasemap(b.dataset.b);
 });
 
-let markerIndex = {}; // id -> {marker, sig}
+let markerIndex = {}; // id -> {marker, sig, pending}
 let markerRefs = [];
 let lastActiveSet = new Set(); // 가장 최근 renderMap()에서 쓰인 "필터에 걸리는 받이" 집합(선택 하이라이트 갱신용 캐시)
+// 새로 추가되어 아직 정밀측량이 안 된(측량대기) 지점은, 일반 받이와 같은 작은 점 마커로 표시하면
+// 눈에 잘 안 띄어서 "추가했는데 심볼이 안 보인다"는 문제가 있었습니다. 그래서 측량대기 지점만
+// 모양 자체가 다른(핀 모양 + "!" 표시) 훨씬 큰 전용 아이콘으로 표시해, 한눈에 구분되게 합니다.
+function createPendingIcon(){
+  return L.divIcon({
+    className: 'pending-marker-icon',
+    html: '<div class="pending-pin"><span>!</span></div>',
+    iconSize: [26,26],
+    iconAnchor: [13,13]
+  });
+}
 function markerStyleFor(id, b, activeSet){
   const info = basinColorInfo(b);
   const dim = !activeSet.has(id);
@@ -2433,7 +2463,21 @@ function markerStyleFor(id, b, activeSet){
     weight: isSelected ? 4 : (pending ? 3 : 2),
     radius: isSelected ? 10 : 7
   };
-  return { sig, style, isSelected };
+  return { sig, style, isSelected, pending, dim };
+}
+// 측량대기(핀 모양 아이콘) 마커는 setStyle이 없으므로, 점 마커와는 다른 방식(CSS 클래스)으로
+// 흐리게/선택 강조를 표현합니다.
+function applyMarkerVisual(entry, visual){
+  if(entry.pending){
+    const el = entry.marker.getElement();
+    const pin = el && el.querySelector('.pending-pin');
+    if(pin){
+      pin.classList.toggle('dim', visual.dim);
+      pin.classList.toggle('sel', visual.isSelected);
+    }
+  }else{
+    entry.marker.setStyle(visual.style);
+  }
 }
 // 받이를 선택/해제할 때 전체 지도를 다시 그리지 않고 마커 1~2개 스타일만 즉시 갱신합니다(대량 데이터에서도 빠름).
 function refreshMarkerStyle(id){
@@ -2441,12 +2485,12 @@ function refreshMarkerStyle(id){
   const entry = markerIndex[id];
   const b = state.basins[id];
   if(!entry || !b) return;
-  const { sig, style } = markerStyleFor(id, b, lastActiveSet);
-  entry.marker.setStyle(style);
+  const visual = markerStyleFor(id, b, lastActiveSet);
+  applyMarkerVisual(entry, visual);
   // 주의: 선택된 마커를 bringToFront()로 맨 앞에 두면, 그 마커의 클릭 인식 범위(tolerance)가
   // 이웃한 다른 받이 위까지 "항상 이기는" 식으로 계속 가로채서, 바로 옆 받이를 눌러도 선택되지
   // 않는 문제가 있었습니다. 그래서 색상/크기로만 강조하고 그리기 순서는 건드리지 않습니다.
-  entry.sig = sig;
+  entry.sig = visual.sig;
 }
 function renderMap(){
   initLeaflet();
@@ -2465,22 +2509,31 @@ function renderMap(){
     const ll = toLatLng(b.x, b.y);
     if(!ll) return;
     seen.add(id);
-    const { sig, style, isSelected } = markerStyleFor(id, b, activeSet);
+    const visual = markerStyleFor(id, b, activeSet);
+    const { sig, style, pending } = visual;
     let entry = markerIndex[id];
+    // 측량대기 ↔ 정식측량 전환처럼 마커 "종류" 자체가 바뀌어야 하면, 기존 마커를 지우고 새로 만듭니다.
+    if(entry && entry.pending !== pending){
+      markerLayer.removeLayer(entry.marker);
+      delete markerIndex[id];
+      entry = null;
+    }
     if(!entry){
       // 터치 인식 범위 확대는 지도 전체의 기본 렌더러(touchRenderer, initLeaflet 참고)에 적용되어 있어
       // 여기서 따로 renderer를 지정할 필요가 없습니다.
-      const marker = L.circleMarker(ll, { radius:7, weight:2, color:'#fff' }).addTo(markerLayer);
+      const marker = pending
+        ? L.marker(ll, { icon: createPendingIcon() }).addTo(markerLayer)
+        : L.circleMarker(ll, { radius:7, weight:2, color:'#fff' }).addTo(markerLayer);
       marker.on('click', ()=>{ selectBasin(id); });
       marker.on('dblclick', (e)=>{ L.DomEvent.stopPropagation(e); });
-      entry = { marker, sig:null };
+      entry = { marker, sig:null, pending };
       markerIndex[id] = entry;
     }else{
       const cur = entry.marker.getLatLng();
       if(cur.lat!==ll[0] || cur.lng!==ll[1]) entry.marker.setLatLng(ll);
     }
     if(entry.sig !== sig){
-      entry.marker.setStyle(style);
+      applyMarkerVisual(entry, visual);
       entry.sig = sig;
     }
     markerRefs.push({ marker: entry.marker, id });
@@ -2693,6 +2746,9 @@ let lastCadSig = null;
     // 있을 때 이 주기적 동기화가 아직 저장되지 않은 방금 입력한 내용을 서버의 예전 값으로
     // 덮어써버리는 문제가 있었습니다.
     if(detailDirty) return;
+    // 받이 하나를 저장하는 요청이 서버로 가는 중(아직 응답 전)일 때도 건너뜁니다 — 저장 응답이
+    // 오기 전에 동기화가 먼저 끝나버리면, 방금 누른 변경이 잠깐 옛 값으로 보일 수 있기 때문입니다.
+    if(pendingSaves > 0) return;
     if(useFirebase()){
       try{
         const res = await fetch(fbEndpoint('basinSurvey'));
